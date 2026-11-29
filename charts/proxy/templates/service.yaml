@@ -1,14 +1,37 @@
+{{- if .Values.mysql.ip }}
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ .Release.Name }}-mysql
+spec:
+  ports:
+    - port: {{ .Values.mysql.port }}
+      targetPort: {{ .Values.mysql.port }}
+      name: mysql
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: {{ .Release.Name }}-mysql
+  labels:
+    kubernetes.io/service-name: {{ .Release.Name }}-mysql
+addressType: IPv4
+ports:
+  - name: mysql
+    port: {{ .Values.mysql.port }}
+    protocol: TCP
+endpoints:
+  - addresses:
+      - {{ .Values.mysql.ip }}
+{{- else }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-mysql
 spec:
   type: ExternalName
-  externalName: {{ .Values.localHost }}
+  externalName: {{ required "mysql.host or mysql.ip is required" .Values.mysql.host }}
   ports:
-    - port: 80
-      name: http
-    - port: 3306
+    - port: {{ .Values.mysql.port }}
       name: mysql
-    - port: 8081
-      name: test
+{{- end }}

@@ -40,7 +40,7 @@ lldap:
     - skywin_users
 
 skywin:
-  url: http://192.168.137.1/skywinone
+  url: http://skywinone.apps.svc.cluster.local:8080/skywinone
   user: insidanapi
   passwordRef: insidan-skywin-password
   activeSelection: 113
@@ -48,7 +48,7 @@ skywin:
   scheduleSelection: 116
 
 skywinDb:
-  uriRef: insidan-mysql-uri
+  uriRef: insidan-mysql-uri-cloud
 
 commonDb:
   uriRef: postgres-url

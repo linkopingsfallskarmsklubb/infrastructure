@@ -1,2 +1,5 @@
 postgres:
   enabled: false
+
+mysql:
+  enabled: false

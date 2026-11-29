@@ -26,6 +26,17 @@ spec:
                 secretKeyRef:
                   name: {{ .Release.Name }}-secrets
                   key: root
+            - name: MYSQL_ROOT_HOST
+              value: "%"
+            - name: MYSQL_DATABASE
+              value: {{ .Values.database | quote }}
+            - name: MYSQL_USER
+              value: {{ .Values.user | quote }}
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: user
           volumeMounts:
             - name: mysql-pv-storage
               mountPath: /var/lib/mysql
