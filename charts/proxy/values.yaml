@@ -1,8 +1,4 @@
-host: insidan.linkopingsfallskarmsklubb.se
-localHost: 192.168.137.1
-secretStore: secret-store
-providerUrl: https://auth.linkopingsfallskarmsklubb.se
-clientId: skywinone
-pluginSecretRef: skywinone-plugin-secret
-providerClientSecretRef: authelia-client-skywinone-secret
-certResolver: default
+mysql:
+  host: ""
+  ip: ""
+  port: 3306
