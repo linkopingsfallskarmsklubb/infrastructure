@@ -1,4 +1,4 @@
 mysql:
-  host: ""
+  host: mysql.core.svc.cluster.local
   ip: ""
   port: 3306

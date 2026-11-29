@@ -9,5 +9,6 @@ image:
 secretStore: secret-store
 skywinonePropertiesRef: skywinone-properties
 
-host: ""
-tls: false
+host: insidan.linkopingsfallskarmsklubb.se
+tls: true
+certResolver: default
