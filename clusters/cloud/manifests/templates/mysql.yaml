@@ -5,17 +5,13 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
   finalizers:
-  - resources-finalizer.argocd.argoproj.io
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
   source:
     repoURL: https://github.com/linkopingsfallskarmsklubb/infrastructure
     path: charts/mysql
     targetRevision: {{ .Values.revision }}
-    helm:
-      values: |
-        ingress:
-          enabled: true
   destination:
     server: https://kubernetes.default.svc
     namespace: core

@@ -12,9 +12,6 @@ spec:
     repoURL: https://github.com/linkopingsfallskarmsklubb/infrastructure
     path: charts/db-tools
     targetRevision: {{ .Values.revision }}
-    helm:
-      valueFiles:
-        - values/cloud.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: core

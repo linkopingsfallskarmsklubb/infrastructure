@@ -35,8 +35,8 @@ To set up the environment, run the following command:
 
 Replace `<environment>` with one of the following:
 
-* `dz`: Runs myqsl, skywinone and other on prem services
-* `cloud`: Runs insidan, authentication and other cloud services
+* `dz`: Runs the MySQL TCP proxy for the local Skywin client and other on-prem services
+* `cloud`: Runs insidan, authentication, mysql, skywinone and other cloud services
 * `development`: Runs everything in same environment for development
 
 For example:
@@ -44,6 +44,10 @@ For example:
 ```bash
 ./k3s/setup_k3s.sh development
 ```
+
+The cloud and dz clusters are connected over WireGuard (`192.168.137.2` and
+`192.168.137.1`). The dz proxy forwards the local Skywin client's MySQL
+connection to the mysql service running in cloud.
 
 The script will perform the following steps:
 
