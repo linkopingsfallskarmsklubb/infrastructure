@@ -48,7 +48,7 @@ skywin:
   scheduleSelection: 116
 
 skywinDb:
-  uriRef: insidan-mysql-uri-cloud
+  uriRef: insidan-mysql-uri
 
 commonDb:
   uriRef: postgres-url
