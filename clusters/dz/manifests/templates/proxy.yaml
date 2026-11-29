@@ -11,8 +11,7 @@ spec:
   source:
     repoURL: https://github.com/linkopingsfallskarmsklubb/infrastructure
     path: charts/proxy
-    # Pinned to the release that introduced the TCP proxy; the rest of dz stays on 4.5.0.
-    targetRevision: infra/4.6.1
+    targetRevision: {{ .Values.revision }}
     helm:
       valueFiles:
         - values/dz.yaml
