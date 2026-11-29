@@ -1,23 +1,26 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: db-tools
+  name: proxy
   annotations:
     argocd.argoproj.io/sync-wave: "3"
   finalizers:
-  - resources-finalizer.argocd.argoproj.io
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
   source:
     repoURL: https://github.com/linkopingsfallskarmsklubb/infrastructure
-    path: charts/db-tools
-    targetRevision: {{ .Values.revision }}
+    path: charts/proxy
+    # Pinned to the release that introduced the TCP proxy; the rest of dz stays on 4.5.0.
+    targetRevision: infra/4.6.1
     helm:
       valueFiles:
         - values/dz.yaml
   destination:
     server: https://kubernetes.default.svc
-    namespace: core
+    namespace: apps
   syncPolicy:
     automated:
       selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

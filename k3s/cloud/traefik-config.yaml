@@ -23,6 +23,11 @@ spec:
               scheme: https
       websecure:
         exposedPort: 443
+      mysql:
+        port: 3306
+        expose:
+          default: true
+        protocol: TCP
     persistence:
       enabled: true
     experimental:
