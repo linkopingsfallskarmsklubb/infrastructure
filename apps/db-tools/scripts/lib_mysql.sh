@@ -86,19 +86,35 @@ recreate_database() {
 export_database() {
   local file="$1"
   echo "Exporting database $MYSQL_DATABASE into $file."
-  mysqldump --protocol=tcp \
-    --host="$MYSQL_HOST" \
-    --user="$MYSQL_USER" \
-    --password="$MYSQL_PASSWORD" \
-    --port="$MYSQL_PORT" \
-    --default-character-set=utf8 \
-    --comments \
-    --routines \
-    --triggers \
-    --single-transaction \
-    --set-gtid-purged=OFF \
-    --no-tablespaces \
-    --databases "$MYSQL_DATABASE" | sed -e 's/DEFINER=[^*]*\*/\*/g' -e 's/DEFINER=[^ ]* / /g' >"$file"
+  if ! (
+    set -o pipefail
+    mysqldump --protocol=tcp \
+      --host="$MYSQL_HOST" \
+      --user="$MYSQL_USER" \
+      --password="$MYSQL_PASSWORD" \
+      --port="$MYSQL_PORT" \
+      --default-character-set=utf8 \
+      --comments \
+      --routines \
+      --triggers \
+      --single-transaction \
+      --set-gtid-purged=OFF \
+      --no-tablespaces \
+      --ignore-table="${MYSQL_DATABASE}.newmembers" \
+      --ignore-table="${MYSQL_DATABASE}.statistics" \
+      --databases "$MYSQL_DATABASE" |
+      sed -e 's/DEFINER=[^*]*\*/\*/g' -e 's/DEFINER=[^ ]* / /g' >"$file"
+  ); then
+    echo "mysqldump failed; removing partial dump." >&2
+    rm -f "$file"
+    return 1
+  fi
+
+  if ! tail -n 5 "$file" | grep -q '^-- Dump completed'; then
+    echo "Dump is incomplete: missing '-- Dump completed'." >&2
+    rm -f "$file"
+    return 1
+  fi
 }
 
 MYSQL_HOST="${MYSQL_HOST:-mysql.core.svc}"

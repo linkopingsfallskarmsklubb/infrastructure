@@ -10,7 +10,12 @@ if [ -z "$latest_file" ]; then
 fi
 
 file="skywin.sql"
-download_file $latest_file $file
+download_file "$latest_file" "$file"
+
+if ! tail -n 5 "$file" | grep -q '^-- Dump completed'; then
+  echo "Downloaded backup is incomplete: missing '-- Dump completed'." >&2
+  exit 1
+fi
 
 recreate_database $MYSQL_DATABASE $MYSQL_USER $MYSQL_PASSWORD
 if [ $? -ne 0 ]; then

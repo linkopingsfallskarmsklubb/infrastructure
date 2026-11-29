@@ -11,7 +11,7 @@ gcloud_auth() {
 
 find_latest_file() {
   local path="$1"
-  gsutil ls -l $path | sort -k2 -nr | head -n1 | awk '{print $3}'
+  gsutil ls "$path" | sort | tail -n1
 }
 
 download_file() {
