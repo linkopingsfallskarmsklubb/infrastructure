@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder
-  tag: latest-build-996
+  tag: latest-build-999
   pullPolicy: Always
 
 # Location and station info
