@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.14-slim AS builder
+FROM python:3.15-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
   gcc \
@@ -16,7 +16,7 @@ RUN python -m venv /venv \
   && /venv/bin/pip install uv \
   && /venv/bin/pip install .
 
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
   curl \
