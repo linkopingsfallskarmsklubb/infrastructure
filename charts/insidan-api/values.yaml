@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   containerRegistry: europe-west1-docker.pkg.dev
   repository: bitnami-ch3rudc/docker/insidanapi
-  tag: "4.3.7"
+  tag: "4.4.0"
   pullPolicy: Always
 
 secretStore: secret-store
@@ -46,6 +46,17 @@ skywin:
   activeSelection: 113
   wishlistSelection: 19
   scheduleSelection: 116
+  charge:
+    transType: ACCOUNT
+    accountType: HOPP
+    paymentType: Swish
+    paymentReasonCodes:
+      renewal: 23
+
+renewal:
+  commentTemplate: "Förnyelse {season_year}"
+  studentLicenseTypes:
+    - E
 
 skywinDb:
   uriRef: insidan-mysql-uri
