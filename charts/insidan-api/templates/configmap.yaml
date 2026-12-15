@@ -41,6 +41,19 @@ data:
       user: {{ .Values.skywin.user | quote }}
       active_selection: {{ .Values.skywin.activeSelection }}
       wishlist_selection: {{ .Values.skywin.wishlistSelection }}
+      charge:
+        trans_type: {{ .Values.skywin.charge.transType | quote }}
+        account_type: {{ .Values.skywin.charge.accountType | quote }}
+        payment_type: {{ .Values.skywin.charge.paymentType | quote }}
+        payment_reason_codes:
+          renewal: {{ .Values.skywin.charge.paymentReasonCodes.renewal }}
+
+    renewal:
+      comment_template: {{ .Values.renewal.commentTemplate | quote }}
+      student_license_types:
+        {{- range .Values.renewal.studentLicenseTypes }}
+        - {{ . | quote }}
+        {{- end }}
 
     smtp:
       server: {{ .Values.smtp.server | quote }}
