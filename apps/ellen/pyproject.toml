@@ -5,15 +5,15 @@ description = "Reads skyview data from insidan-api and exports it to a Google Sh
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-  "google-api-python-client>=2.176.0",
-  "google-auth>=2.40.3",
-  "niquests>=3.19.1",
-  "pydantic>=2.13.4",
-  "pydantic-settings>=2.14.2",
+  "google-api-python-client>=2.204.1",
+  "google-auth>=2.63.7",
+  "niquests>=3.21.5",
+  "pydantic>=2.14.4",
+  "pydantic-settings>=2.16.4",
 ]
 
 [dependency-groups]
-dev = ["pytest>=9.1.0", "pytest-asyncio>=1.4.0"]
+dev = ["pytest>=9.2.0", "pytest-asyncio>=1.5.0"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"

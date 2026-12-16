@@ -1,6 +1,6 @@
 image:
   repository: postgres
-  tag: "17.10-alpine3.22"
+  tag: "17.12-alpine3.25"
   pullPolicy: IfNotPresent
 
 database: shared
