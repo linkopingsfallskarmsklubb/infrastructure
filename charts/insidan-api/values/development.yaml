@@ -36,6 +36,9 @@ lldap:
 skywin:
   url: http://skywinone:8080/skywinone
 
+renewal:
+  ciEmail: "masenius@gmail.com"
+
 skywinDb:
   uriRef: insidandev-mysql-uri
 

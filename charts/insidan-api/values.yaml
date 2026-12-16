@@ -54,6 +54,7 @@ skywin:
       renewal: 23
 
 renewal:
+  ciEmail: "ci@linkopingsfallskarmsklubb.se"
   commentTemplate: "Förnyelse {season_year}"
   studentLicenseTypes:
     - E
