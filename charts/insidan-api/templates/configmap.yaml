@@ -49,6 +49,7 @@ data:
           renewal: {{ .Values.skywin.charge.paymentReasonCodes.renewal }}
 
     renewal:
+      ci_email: {{ .Values.renewal.ciEmail | quote }}
       comment_template: {{ .Values.renewal.commentTemplate | quote }}
       student_license_types:
         {{- range .Values.renewal.studentLicenseTypes }}
