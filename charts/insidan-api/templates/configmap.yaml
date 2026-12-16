@@ -45,12 +45,16 @@ data:
         trans_type: {{ .Values.skywin.charge.transType | quote }}
         account_type: {{ .Values.skywin.charge.accountType | quote }}
         payment_type: {{ .Values.skywin.charge.paymentType | quote }}
+        refund_trans_type: {{ .Values.skywin.charge.refundTransType | quote }}
+        refund_account_type: {{ .Values.skywin.charge.refundAccountType | quote }}
         payment_reason_codes:
           renewal: {{ .Values.skywin.charge.paymentReasonCodes.renewal }}
+          renewal_refund: {{ .Values.skywin.charge.paymentReasonCodes.renewalRefund }}
 
     renewal:
       ci_email: {{ .Values.renewal.ciEmail | quote }}
       comment_template: {{ .Values.renewal.commentTemplate | quote }}
+      refund_comment_template: {{ .Values.renewal.refundCommentTemplate | quote }}
       student_license_types:
         {{- range .Values.renewal.studentLicenseTypes }}
         - {{ . | quote }}
