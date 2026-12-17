@@ -115,21 +115,41 @@ spec:
           labels:
             app: adsb-simulator
         spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
           containers:
           - name: simulator
-            image: {{ .Values.simulator.image | quote }}
+            image: "{{ .Values.simulator.image.repository }}:{{ .Values.simulator.image.tag }}{{ if .Values.simulator.image.digest }}@{{ .Values.simulator.image.digest }}{{ end }}"
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
             command: ["python", "-u", "/script/simulate.py"]
             env:
             - name: TARGET_HEX
               value: {{ .Values.feeder.targetHex | quote }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
             ports:
             - containerPort: 30047
             volumeMounts:
             - name: script
               mountPath: /script
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
           volumes:
           - name: script
             configMap:
               name: adsb-simulator-script
+          - name: tmp
+            emptyDir: {}
           restartPolicy: OnFailure
 {{- end }}

@@ -11,11 +11,23 @@ spec:
       template:
         spec:
           enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
           containers:
           - name: dbtools
-            image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+            image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
             imagePullPolicy: {{ .Values.image.pullPolicy }}
-            command: ["/bin/bash", "pg_restore.sh"]
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            command: ["/bin/bash", "/usr/src/scripts/pg_restore.sh"]
             env:
               - name: PG_HOST
                 value: "pg"
@@ -38,11 +50,19 @@ spec:
               - name: PG_BACKUP_LOCATION
                 value: "{{ .Values.pgBackup.location }}"
             volumeMounts:
+              - mountPath: /tmp
+                name: tmp
+              - mountPath: /work
+                name: work
               - mountPath: "/usr/src/credentials"
                 name: application-credentials
                 readOnly: true
           restartPolicy: Never
           volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: work
+              emptyDir: {}
             - name: application-credentials
               secret:
                 secretName: gcp-sa-secret

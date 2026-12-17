@@ -15,10 +15,22 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: skywinone
-          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: SKYWIN_CONFIG_DIR
               value: /opt/skywin/config
@@ -34,8 +46,28 @@ spec:
             - mountPath: "/opt/skywin/config"
               name: config
               readOnly: true
+            - mountPath: /tmp
+              name: tmp
+            - mountPath: /opt/tomcat/logs
+              name: tomcat-logs
+            - mountPath: /opt/tomcat/temp
+              name: tomcat-temp
+            - mountPath: /opt/tomcat/work
+              name: tomcat-work
+            - mountPath: /var/log/skywin
+              name: skywin-logs
       volumes:
         - name: config
           secret:
             secretName: {{ .Release.Name }}
+        - name: tmp
+          emptyDir: {}
+        - name: tomcat-logs
+          emptyDir: {}
+        - name: tomcat-temp
+          emptyDir: {}
+        - name: tomcat-work
+          emptyDir: {}
+        - name: skywin-logs
+          emptyDir: {}
 {{- end }}

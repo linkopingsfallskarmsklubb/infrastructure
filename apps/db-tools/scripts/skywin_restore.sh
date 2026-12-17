@@ -1,7 +1,8 @@
 #!/bin/bash
 
-. lib_gcloud.sh
-. lib_mysql.sh
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+. "$DIR/lib_gcloud.sh"
+. "$DIR/lib_mysql.sh"
 
 latest_file=$(find_latest_file $SKYWIN_BACKUP_LOCATION/skywin-*.sql)
 if [ -z "$latest_file" ]; then

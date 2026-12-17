@@ -9,9 +9,20 @@ metadata:
 spec:
   template:
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: bootstrap
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -37,9 +48,13 @@ spec:
             - name: bootstrap-config
               mountPath: /bootstrap
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
       restartPolicy: OnFailure
       volumes:
         - name: bootstrap-config
           configMap:
             name: {{ .Release.Name }}-bootstrap-config
+        - name: tmp
+          emptyDir: {}
 {{- end -}}

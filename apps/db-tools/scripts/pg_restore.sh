@@ -1,7 +1,8 @@
 #!/bin/bash
 
-. lib_gcloud.sh
-. lib_pgsql.sh
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+. "$DIR/lib_gcloud.sh"
+. "$DIR/lib_pgsql.sh"
 
 DATABASES_CONFIG="${PG_DATABASES_CONFIG:-${PG_DATABASE:-shared}:shared}"
 IFS=',' read -r -a db_configs <<<"$DATABASES_CONFIG"

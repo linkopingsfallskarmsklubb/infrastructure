@@ -14,6 +14,13 @@ spec:
       labels:
         app: ellen
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       {{- if or .Values.hostAliases .Values.global }}
       hostAliases:
         {{- if and .Values.global .Values.global.traefikIp }}
@@ -28,8 +35,13 @@ spec:
       {{- end }}
       containers:
         - name: ellen
-          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: INSIDAN_API_URL
               value: "{{ .Values.insidanApiUrl }}"
@@ -55,6 +67,8 @@ spec:
               value: /etc/ssl/certs/ca.crt
             {{- end }}
           volumeMounts:
+            - mountPath: /tmp
+              name: tmp
             - mountPath: /etc/credentials
               name: google-service-account
               readOnly: true
@@ -69,6 +83,8 @@ spec:
               containerPort: 8080
               protocol: TCP
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: google-service-account
           secret:
             secretName: {{ .Release.Name }}
