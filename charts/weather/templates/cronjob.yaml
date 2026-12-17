@@ -11,10 +11,22 @@ spec:
     spec:
       template:
         spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
           containers:
           - name: weather
-            image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+            image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
             imagePullPolicy: {{ .Values.image.pullPolicy }}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
             env:
               - name: HOLFUY_API_KEY
                 valueFrom:
@@ -28,5 +40,10 @@ spec:
                     key: url
               - name: LFV_URL
                 value: "{{ .Values.lfvUrl }}"
+            volumeMounts:
+              - name: tmp
+                mountPath: /tmp
           restartPolicy: Never
-
+          volumes:
+            - name: tmp
+              emptyDir: {}

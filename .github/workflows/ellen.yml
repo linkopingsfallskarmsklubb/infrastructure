@@ -13,6 +13,10 @@ on:
       - ".github/workflows/ellen.yml"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Test
@@ -44,13 +48,39 @@ jobs:
       - name: Run tests
         run: uv run --no-sync pytest -q
 
+  image-check:
+    name: Build and Test Image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/ellen
+          load: true
+          push: false
+          tags: ellen:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify hardened image
+        run: bash apps/ellen/scripts/image-tests/run.sh ellen:test
+
   build-and-release:
     name: Build, Push, and Release
-    needs: test
+    needs: [test, image-check]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
+      id-token: write
 
     steps:
       - name: Checkout code
@@ -87,9 +117,14 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: apps/ellen
+          platforms: linux/amd64
           push: true
+          sbom: true
+          provenance: true
           tags: |
             europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/ellen:${{ steps.gitversion.outputs.majorMinorPatch }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

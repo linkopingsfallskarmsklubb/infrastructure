@@ -17,6 +17,13 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       {{- if or .Values.hostAliases .Values.global }}
       hostAliases:
         {{- if and .Values.global .Values.global.traefikIp }}
@@ -31,8 +38,13 @@ spec:
       {{- end }}
       containers:
         - name: api
-          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: API_OAUTH2__CLIENT_SECRET
               valueFrom:
@@ -94,6 +106,8 @@ spec:
               value: "/etc/ssl/certs/ca.crt"
             {{- end }}
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: config
               mountPath: /app/config.yaml
               subPath: config.yaml
@@ -112,6 +126,8 @@ spec:
               containerPort: 8000
               protocol: TCP
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: config
           configMap:
             name: {{ .Release.Name }}-config

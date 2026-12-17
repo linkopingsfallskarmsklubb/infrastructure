@@ -1,7 +1,8 @@
 #!/bin/bash
 
-. lib_gcloud.sh
-. lib_mysql.sh
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+. "$DIR/lib_gcloud.sh"
+. "$DIR/lib_mysql.sh"
 
 file="skywin_backup.sql"
 if ! export_database "$file"; then

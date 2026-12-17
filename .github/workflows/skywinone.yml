@@ -13,9 +13,13 @@ on:
       - ".github/workflows/skywinone.yml"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
-    name: Build image
+    name: Build and Test Image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,9 +31,14 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: apps/skywinone
+          load: true
           push: false
+          tags: skywinone:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify hardened image
+        run: bash apps/skywinone/scripts/image-tests/run.sh skywinone:test
 
   build-and-release:
     name: Build, Push, and Release
@@ -38,6 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
+      id-token: write
 
     steps:
       - name: Checkout code
@@ -104,9 +115,14 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: apps/skywinone
+          platforms: linux/amd64
           push: true
+          sbom: true
+          provenance: true
           tags: |
             europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/skywinone:${{ steps.extract_version.outputs.COMBINED_VERSION }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

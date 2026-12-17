@@ -10,11 +10,23 @@ spec:
       template:
         spec:
           enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
           containers:
           - name: dbtools
-            image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+            image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
             imagePullPolicy: {{ .Values.image.pullPolicy }}
-            command: ["/bin/bash", "skywin_backup.sh"]
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            command: ["/bin/bash", "/usr/src/scripts/skywin_backup.sh"]
             env:
               - name: MYSQL_PASSWORD
                 valueFrom:
@@ -24,11 +36,19 @@ spec:
               - name: SKYWIN_BACKUP_LOCATION
                 value: "{{ .Values.skywinBackup.location }}"
             volumeMounts:
+              - mountPath: /tmp
+                name: tmp
+              - mountPath: /work
+                name: work
               - mountPath: "/usr/src/credentials"
                 name: application-credentials
                 readOnly: true
           restartPolicy: Never
           volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: work
+              emptyDir: {}
             - name: application-credentials
               secret:
                 secretName: gcp-sa-secret

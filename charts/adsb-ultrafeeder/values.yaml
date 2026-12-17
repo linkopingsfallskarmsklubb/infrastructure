@@ -1,7 +1,8 @@
 image:
   repository: ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder
   tag: latest-build-999
-  pullPolicy: Always
+  digest: sha256:86bf317cb64535d3c0318e23bd58c864b7706f8f0f6556284d9a5f4cf65a952e
+  pullPolicy: IfNotPresent
 
 # Location and station info
 feeder:

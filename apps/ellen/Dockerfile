@@ -1,33 +1,34 @@
 # syntax=docker/dockerfile:1
+FROM cgr.dev/chainguard/python:latest-dev@sha256:3ae06efefdb836096760708648a27ed3977e9afc45f59f4961f10952990bf268 AS builder
 
-FROM python:3.15-slim AS builder
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-  gcc \
-  curl \
-  && rm -rf /var/lib/apt/lists/*
-RUN pip install uv
-
-WORKDIR /app
-COPY pyproject.toml uv.lock ./
-
-RUN python -m venv /venv \
-  && /venv/bin/pip install --upgrade pip \
-  && /venv/bin/pip install uv \
-  && /venv/bin/pip install .
-
-FROM python:3.15-slim
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-  curl \
-  && rm -rf /var/lib/apt/lists/*
+USER root
+RUN apk add --no-cache build-base libffi-dev pkgconf
+ENV UV_CACHE_DIR=/cache \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
-
-COPY --from=builder /venv /venv
+COPY pyproject.toml uv.lock README.md ./
+RUN --mount=type=cache,target=/cache \
+    uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
+RUN rm -f /app/.lock /app/.venv/.lock \
+    && chown -R root:root /app \
+    && chmod -R a-w /app
 
-ENV PATH="/venv/bin:$PATH"
+FROM cgr.dev/chainguard/python:latest@sha256:e236d0b4397bb55a0daa127df8734bba2a13c38305a71d1ffce4a3d0ba31b5fe AS runtime
 
-CMD ["python", "-m", "app.main"]
+ENV HOME=/tmp \
+    PATH=/app/.venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/app /app/app
+
+USER 65532:65532
+ENTRYPOINT []
+CMD ["/app/.venv/bin/python", "-m", "app.main"]

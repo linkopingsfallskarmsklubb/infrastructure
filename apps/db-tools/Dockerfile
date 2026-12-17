@@ -1,27 +1,68 @@
-FROM mysql:8.0 as mysql_source
+# syntax=docker/dockerfile:1
+FROM docker.io/library/mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b AS mysql_source
 
-FROM python:3.13-slim-bookworm
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464 AS builder
 
-WORKDIR /usr/src/scripts
+USER root
 
-# Copy mysql binaries from official image
-COPY --from=mysql_source /usr/bin/mysql /usr/bin/mysql
-COPY --from=mysql_source /usr/bin/mysqldump /usr/bin/mysqldump
+RUN apk add --no-cache \
+      bash \
+      bash-binsh \
+      ca-certificates-bundle \
+      coreutils \
+      findutils \
+      google-cloud-sdk \
+      grep \
+      libssl3 \
+      libstdc++ \
+      libgcc \
+      postgresql-17-client \
+      procps \
+      sed \
+      tzdata \
+      zlib \
+    && rm -rf /var/cache/apk/*
 
-# Install dependencies and PostgreSQL 17 client from official PG repo
-RUN apt-get update && apt-get install -y curl gnupg procps libncurses6 && \
-    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg && \
-    echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
-    apt-get update && apt-get install -y postgresql-client-17 && \
-    rm -rf /var/lib/apt/lists/*
+# Reuse the MySQL 8.0 client binaries so mysqldump matches the 8.0 server.
+COPY --from=mysql_source /usr/bin/mysql /opt/mysql/bin/mysql
+COPY --from=mysql_source /usr/bin/mysqldump /opt/mysql/bin/mysqldump
+COPY --from=mysql_source /lib64/libncurses.so.6 /opt/mysql/lib/libncurses.so.6
+COPY --from=mysql_source /lib64/libtinfo.so.6 /opt/mysql/lib/libtinfo.so.6
 
-# Install google-cloud-cli
-RUN echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] http://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list && \
-    curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg && \
-    apt-get update -y && apt-get install google-cloud-cli -y && \
-    rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /usr/local/bin \
+    && printf '%s\n' \
+      '#!/bin/sh' \
+      'export LD_LIBRARY_PATH=/opt/mysql/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}' \
+      'exec /opt/mysql/bin/mysql "$@"' \
+      > /usr/local/bin/mysql \
+    && printf '%s\n' \
+      '#!/bin/sh' \
+      'export LD_LIBRARY_PATH=/opt/mysql/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}' \
+      'exec /opt/mysql/bin/mysqldump "$@"' \
+      > /usr/local/bin/mysqldump \
+    && chmod 0555 /usr/local/bin/mysql /usr/local/bin/mysqldump /opt/mysql/bin/mysql /opt/mysql/bin/mysqldump
 
 COPY scripts/ /usr/src/scripts/
 
-CMD ["/bin/bash"]
+RUN chown -R root:root /usr/src/scripts /opt/mysql \
+    && chmod -R a-w /opt/mysql \
+    && chmod 0555 /usr/src/scripts/*.sh \
+    && echo 'appuser:x:10001:10001:appuser:/tmp:/bin/bash' >> /etc/passwd \
+    && echo 'appuser:x:10001:' >> /etc/group \
+    && mkdir -p /work \
+    && chown 10001:10001 /work \
+    && chmod 0755 /work \
+    && apk del busybox \
+    && rm -rf /var/cache/apk /etc/apk /lib/apk /usr/share/apk /sbin/apk /usr/bin/apk
 
+FROM scratch
+
+COPY --from=builder / /
+
+ENV HOME=/tmp \
+    CLOUDSDK_CONFIG=/tmp/gcloud \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+WORKDIR /work
+USER 10001:10001
+CMD ["/bin/bash"]

@@ -14,6 +14,13 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       {{- if or .Values.hostAliases .Values.global }}
       hostAliases:
         {{- if and .Values.global .Values.global.traefikIp }}
@@ -28,8 +35,13 @@ spec:
       {{- end }}
       containers:
         - name: adsb-state-events
-          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ .Values.image.containerRegistry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: ADSB_INSIDAN__API_URL
               value: {{ .Values.insidan.apiUrl | quote }}
@@ -71,6 +83,8 @@ spec:
               value: "/etc/ssl/certs/ca.crt"
             {{- end }}
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             {{- if .Values.caSecret }}
             - name: ca-cert
               mountPath: /etc/ssl/certs/ca.crt
@@ -82,6 +96,8 @@ spec:
               name: http
               protocol: TCP
       volumes:
+        - name: tmp
+          emptyDir: {}
         {{- if .Values.caSecret }}
         - name: ca-cert
           secret:

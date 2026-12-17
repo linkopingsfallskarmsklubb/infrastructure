@@ -1,17 +1,39 @@
 authelia:
   image:
     repository: authelia/authelia
-    tag: "4.39.28"
+    tag: "4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54"
 
   pod:
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      container:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+
     extraVolumes:
       - name: custom-assets
         configMap:
           name: authelia-custom-assets
+      - name: authelia-notifications
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
 
     extraVolumeMounts:
       - name: custom-assets
         mountPath: /config/assets/
+      - name: authelia-notifications
+        mountPath: /config/notification
+      - name: tmp
+        mountPath: /tmp
 
     env:
       - name: AUTHELIA_SERVER_TRUSTED_PROXIES
@@ -205,7 +227,7 @@ authelia:
     notifier:
       filesystem:
         enabled: true
-        filename: "/config/notification.txt"
+        filename: "/config/notification/notification.txt"
 
     access_control:
       default_policy: "deny"

@@ -1,6 +1,7 @@
 image:
   repository: postgres
   tag: "17.10-alpine3.22"
+  digest: sha256:b02d9b5bcf608c2719da32cdabee274a33841202487fd5dc9b065b63f886753f
   pullPolicy: IfNotPresent
 
 database: shared
