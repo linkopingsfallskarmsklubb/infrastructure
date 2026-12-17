@@ -37,7 +37,7 @@ spec:
             - name: postgres-pv-storage
               mountPath: /var/lib/postgresql/data
       containers:
-        - image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
+        - image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           name: postgres
           securityContext:

@@ -1,7 +1,7 @@
 image:
-  containerRegistry: europe-west1-docker.pkg.dev
-  repository: bitnami-ch3rudc/docker/adsbstateevents
-  tag: 0.4.6
+  repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/adsbstateevents
+  tag: "0.4.6"
+  digest: sha256:c3a330f1d11a867715935310046989133c95679e79853604a8faf3d5c13b9666
   pullPolicy: Always
 
 replicaCount: 1
@@ -36,7 +36,7 @@ simulator:
   schedule: "0 0 31 2 *"
   image:
     repository: cgr.dev/chainguard/python
-    tag: latest
+    tag: "latest"
     digest: sha256:e236d0b4397bb55a0daa127df8734bba2a13c38305a71d1ffce4a3d0ba31b5fe
 
 hostAliases: []

@@ -21,7 +21,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
+          image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/bin/sh", "-c"]
           args:
@@ -47,7 +47,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: lldap
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
+          image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/app/lldap"]
           args: ["run", "--config-file", "/data/lldap_config.toml"]

@@ -20,7 +20,7 @@ spec:
       - name: ultrafeeder
         # Hardware exception: the RTL-SDR USB dongle requires privileged access to /dev/bus/usb.
         # The image is digest-pinned in values.yaml; keep this workload isolated from hardened namespaces.
-        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
+        image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         securityContext:
           privileged: true

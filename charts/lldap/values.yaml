@@ -1,5 +1,5 @@
 image:
-  repository: lldap/lldap
+  repository: docker.io/lldap/lldap
   tag: v0.6.4
   digest: sha256:e788c81d3533c9af927d0ec077103f36c298b542223366da965d39ad3af89703
   pullPolicy: IfNotPresent

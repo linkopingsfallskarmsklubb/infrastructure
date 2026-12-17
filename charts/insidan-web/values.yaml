@@ -1,8 +1,8 @@
 host: insidan.linkopingsfallskarmsklubb.se
 replicaCount: 1
 image:
-  containerRegistry: europe-west1-docker.pkg.dev
-  repository: bitnami-ch3rudc/docker/insidanweb
+  repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/insidanweb
   tag: "4.9.2"
+  digest: sha256:51dc52d9c29ca653e2deec2d19416ffb7598d80f08174af0164564c4d458a3e1
   pullPolicy: Always
 certResolver: default

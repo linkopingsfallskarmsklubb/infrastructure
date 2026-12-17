@@ -2,32 +2,74 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", ":dependencyDashboard", "group:allNonMajor"],
   "timezone": "Etc/UTC",
-  "schedule": ["before 5am"],
+  "hostRules": [
+    {
+      "matchHost": "europe-west1-docker.pkg.dev",
+      "hostType": "docker",
+      "username": "_json_key_base64",
+      "password": "{{ secrets.GAR_READER_KEY_B64 }}"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Chart values image repository/tag/digest blocks",
+      "managerFilePatterns": ["/^charts\\/[^/]+\\/values\\.yaml$/"],
+      "matchStrings": [
+        "repository:[ \\t]*(?<depName>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+tag:[ \\t]*[\"']?(?<currentValue>[^\"'\\r\\n]+?)[\"']?[ \\t]*\\r?\\n[ \\t]+digest:[ \\t]*[\"']?(?<currentDigest>sha256:[a-f0-9]{64})[\"']?"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Authelia Helm subchart image tag@digest",
+      "managerFilePatterns": ["/^charts\\/authelia\\/values\\.yaml$/"],
+      "matchStrings": [
+        "registry:[ \\t]*(?<registry>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+repository:[ \\t]*(?<repository>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+tag:[ \\t]*[\"']?(?<currentValue>[^@\"'\\r\\n]+)@(?<currentDigest>sha256:[a-f0-9]{64})[\"']?"
+      ],
+      "depNameTemplate": "{{{registry}}}/{{{repository}}}",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
   "lockFileMaintenance": {
     "enabled": true
   },
   "packageRules": [
     {
-      "matchManagers": ["dockerfile", "helm-values"],
+      "matchManagers": ["helm-values"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["dockerfile"],
       "pinDigests": true,
-      "groupName": "container images"
+      "groupName": "container base images"
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "image digests",
+      "enabled": true
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["/^europe-west1-docker\\.pkg\\.dev\\/bitnami-ch3rudc\\/docker\\//"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "enabled": false
     },
     {
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
     },
     {
-      "matchPackageNames": ["mysql"],
+      "matchPackageNames": ["docker.io/library/mysql"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
     },
     {
-      "matchPackageNames": ["postgres"],
+      "matchPackageNames": ["docker.io/library/postgres"],
       "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
-      "matchPackageNames": ["/^bitnami-ch3rudc\\/docker\\//"],
       "enabled": false
     }
   ]

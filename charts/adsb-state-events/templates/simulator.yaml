@@ -124,7 +124,7 @@ spec:
               type: RuntimeDefault
           containers:
           - name: simulator
-            image: "{{ .Values.simulator.image.repository }}:{{ .Values.simulator.image.tag }}{{ if .Values.simulator.image.digest }}@{{ .Values.simulator.image.digest }}{{ end }}"
+            image: "{{ .Values.simulator.image.repository }}@{{ required "simulator.image.digest is required" .Values.simulator.image.digest }}"
             imagePullPolicy: IfNotPresent
             securityContext:
               allowPrivilegeEscalation: false
