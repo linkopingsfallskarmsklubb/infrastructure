@@ -13,6 +13,8 @@ spec:
     path: charts/authelia
     targetRevision: {{ .Values.revision }}
     helm:
+      # Argo CD 3.6.6 (Helm 4.3.3) rejects authelia's values schema remote $ref; remove when upstream inlines it.
+      skipSchemaValidation: true
       valueFiles:
         - values/cloud.yaml
   destination:

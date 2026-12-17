@@ -1,9 +1,10 @@
 host: insidan.linkopingsfallskarmsklubb.se
 replicaCount: 1
+# 4.7.2 is broken (missing musl loader); bump to 4.7.3 + digest once the fix release is built.
 image:
-  containerRegistry: europe-west1-docker.pkg.dev
-  repository: bitnami-ch3rudc/docker/insidanapi
-  tag: "4.7.2"
+  repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/insidanapi
+  tag: "4.7.0"
+  digest: sha256:7d6ec2247fc7934ea149da0fd25e818579beb2eb0f09474160335702ea58b775
   pullPolicy: Always
 
 secretStore: secret-store
