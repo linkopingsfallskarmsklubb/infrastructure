@@ -37,7 +37,7 @@ simulator:
   image:
     repository: cgr.dev/chainguard/python
     tag: "latest"
-    digest: sha256:e236d0b4397bb55a0daa127df8734bba2a13c38305a71d1ffce4a3d0ba31b5fe
+    digest: sha256:13cbd50081a43ebafdd75a287f6a05de939b11dc2bd21f1ecfbe269d58fb8776
 
 hostAliases: []
 
