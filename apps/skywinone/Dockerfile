@@ -14,7 +14,8 @@ RUN apk add --no-cache \
       gzip \
       openjdk-21-default-jvm-headless \
       openjdk-21-jre-headless \
-      tzdata
+      tzdata \
+      unzip
 
 RUN set -eux; \
     curl -fsSL -o /tmp/skywinone.war \
@@ -29,7 +30,10 @@ RUN set -eux; \
     mkdir -p /opt/tomcat; \
     tar -xzf /tmp/apache-tomcat-${TOMCAT_VERSION}.tar.gz --strip-components=1 -C /opt/tomcat; \
     rm -rf /opt/tomcat/webapps/* /opt/tomcat/logs/* /opt/tomcat/work/* /opt/tomcat/temp/*; \
-    cp /tmp/skywinone.war /opt/tomcat/webapps/skywinone.war; \
+    cp /tmp/skywinone.war /tmp/skywinone-copy.war; \
+    mkdir -p /opt/tomcat/webapps/skywinone; \
+    unzip -q /tmp/skywinone.war -d /opt/tomcat/webapps/skywinone; \
+    rm -f /tmp/skywinone.war /tmp/skywinone-copy.war; \
     sed -i 's/unpackWARs="true"/unpackWARs="false"/' /opt/tomcat/conf/server.xml; \
     grep -q 'unpackWARs="false"' /opt/tomcat/conf/server.xml; \
     mkdir -p /opt/tomcat/conf/Catalina/localhost /opt/tomcat/logs /opt/tomcat/temp /opt/tomcat/work /var/log/skywin; \
@@ -41,7 +45,7 @@ RUN set -eux; \
     echo 'appuser:x:10001:10001:appuser:/tmp:/sbin/nologin' >> /etc/passwd; \
     echo 'appuser:x:10001:' >> /etc/group; \
     rm -rf /tmp/*; \
-    apk del busybox curl gzip; \
+    apk del busybox curl gzip unzip; \
     rm -f /bin/busybox /bin/sh /usr/bin/busybox; \
     rm -rf /var/cache/apk /etc/apk /lib/apk /usr/share/apk /sbin/apk /usr/bin/apk
 

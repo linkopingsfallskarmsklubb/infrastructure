@@ -25,7 +25,10 @@ echo "$version" | grep -q 'openjdk version "21\.' || {
   exit 1
 }
 
-# WAR is baked into the image and immutable.
+# WAR is pre-extracted at build time and immutable (Micronaut needs an exploded directory).
+$ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /usr/bin/stat "$IMAGE" \
+  -c '%F' /opt/tomcat/webapps/skywinone/WEB-INF | grep -q directory
+
 $ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /usr/bin/java "$IMAGE" \
   -classpath /opt/tomcat/bin/bootstrap.jar:/opt/tomcat/bin/tomcat-juli.jar org.apache.catalina.startup.Bootstrap version >/dev/null
 
