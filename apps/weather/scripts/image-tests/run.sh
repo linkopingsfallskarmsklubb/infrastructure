@@ -22,5 +22,7 @@ for p in ["/app/app/main.py"]:
     assert not (mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)), f"{p} is writable"
 for mod in ["asyncpg", "bs4", "niquests", "pydantic"]:
     __import__(mod)
-print(f"OK: Python {sys.version.split()[0]}, {count} packages, imports ok, immutable app files")
+from zoneinfo import ZoneInfo
+assert ZoneInfo("Europe/Stockholm").key == "Europe/Stockholm"
+print(f"OK: Python {sys.version.split()[0]}, {count} packages, imports + ZoneInfo ok, immutable app files")
 PY
