@@ -1,7 +1,7 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/dbtools
   tag: "1.2.5"
-  digest: sha256:1f3b3d7a2a6bc37446d97109d09cc91df046f7dcb9ed33abc3b66114c84e4d71
+  digest: sha256:2609bf63e4f83721bb7bcd4a00a2970a8cc4093983e89592d15b5e6b624ef0af
   pullPolicy: IfNotPresent
 
 postgres:
