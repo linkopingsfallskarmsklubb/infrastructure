@@ -5,6 +5,9 @@ Chainguard Wolfi bases and published to Google Artifact Registry under
 `europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker`. Deployments consume images
 by digest (`repository@sha256:...`); tags are informational only.
 
+For step-by-step recipes on choosing and building a runtime see
+[`docs/packaging-applications.md`](./packaging-applications.md).
+
 ## Images
 
 | Image | Source | Runtime | Notes |
@@ -17,7 +20,7 @@ by digest (`repository@sha256:...`); tags are informational only.
 | `db-tools` | `apps/db-tools` | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries |
 | `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | `scratch`, static musl | Shell-free |
 | `authelia` | `apps/authelia` | Wolfi glibc rootfs | Upstream binary copied from pinned image, shell-free |
-| `lldap` | `apps/lldap` | `scratch` | Upstream static-pie binary, shell-free |
+| `lldap` | `apps/lldap` | `scratch` | Upstream static-pie binary + `/app/app` front-end assets, shell-free |
 | `lldaptools` | `apps/lldap` | Wolfi rootfs | Helper image for the chart's init container and bootstrap Job |
 | `postgres` | `apps/postgres` | Wolfi rootfs | PostgreSQL 17.10, UID 70, `en_US.utf8` locale |
 | `mysql` | `apps/mysql` | Wolfi rootfs | MySQL 8.0.46 server/client binaries on Wolfi runtime libraries, UID 999 |
@@ -26,6 +29,18 @@ All images in this table are built and pushed by per-app workflows in
 `.github/workflows/` with SBOM and provenance enabled. Renovate tracks image
 digests (via `renovate.json` custom managers for chart values) and upstream
 base-image digests in Dockerfiles.
+
+## Packaging guide
+
+See [`docs/packaging-applications.md`](./packaging-applications.md) for the
+runtime decision matrix and recipes for:
+
+- static Rust/Go binaries on `scratch`;
+- Python `uv` apps on Chainguard Python;
+- Java/Tomcat exploded WAR images;
+- rebased upstream glibc and static binaries on Wolfi/`scratch`;
+- helper images for chart init/bootstrap tooling;
+- PostgreSQL/MySQL binary rebases and compatibility tests.
 
 ## Image tags
 

@@ -1,0 +1,364 @@
+# AGENTS.md — LFK Infrastructure
+
+This file explains how this repository is organized, how changes flow to the
+clusters, and the rules for packaging and hardening application images. It is
+written for coding agents and developers working in this repo and in the
+application repositories that publish images consumed here.
+
+## 1. Repository Overview
+
+LFK Infrastructure is a GitOps repository for k3s clusters (development, cloud
+and `dz`), deployed with Argo CD using the "App of Apps" pattern. It also
+contains the build definitions for images that are built first-party in this
+repository.
+
+| Path | Purpose |
+|---|---|
+| `apps/<name>/` | Build sources for images built in this repo: `Dockerfile`, `.dockerignore`, `scripts/image-tests/run.sh`, and `GitVersion.yml` for internal apps. |
+| `.github/workflows/<app>.yml` | Per-app CI: PR build + image test, and on `main` build, push to Google Artifact Registry (GAR) and create a GitHub release. `infra-tag.yml` creates `infra/X.Y.Z` releases. |
+| `charts/<name>/` | Helm charts deployed by Argo CD. Runtime images are pinned by digest in `values.yaml` (and `toolsImage` for helpers). |
+| `clusters/development/` | Development environment; manifests track `HEAD` of `main`. |
+| `clusters/cloud/` | Cloud environment; `manifests/values.yaml` pins `revision: infra/X.Y.Z`. |
+| `clusters/dz/` | Dropzone environment for the on-prem Skywin MySQL proxy; pinned to an infra revision. |
+| `k3s/` | k3s bootstrap scripts and configuration. |
+| `docs/` | Documentation for images, packaging and operations. |
+| `renovate.json` | Renovate config for dependency, base-image and chart digest updates. |
+| `GitVersion.yml` | Root GitVersion config for `infra/X.Y.Z` releases. |
+
+Images built in **separate repositories** and consumed here:
+- `linkopingsfallskarmsklubb/insidan-api` → `insidanapi`
+- `linkopingsfallskarmsklubb/insidan-web` → `insidanweb`
+- `linkopingsfallskarmsklubb/adsb-state-events` → `adsbstateevents`
+
+Those repositories own their Dockerfiles, image tests and image workflows. This
+repository only pins the resulting GAR digests in the charts.
+
+## 2. Release and Deployment Flow
+
+- **Development** tracks `HEAD`; merging to `main` deploys automatically via
+  Argo CD.
+- **Cloud** is promoted explicitly:
+  1. Run the `infra-tag` GitHub workflow to create a release tag
+     `infra/X.Y.Z`.
+  2. Bump `revision` in `clusters/cloud/manifests/values.yaml` from the old
+     `infra/...` tag to the new one.
+  3. Let Argo CD sync and verify the rollout.
+- Infrastructure releases are versioned by GitVersion from `infra/X.Y.Z` tags
+  (see `GitVersion.yml`). App workflows create per-app releases as described
+  below.
+- Images are published to GAR under
+  `europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/<image>`.
+- Charts consume images as `repository@sha256:<digest>` and templates fail to
+  render if a digest is missing. Tags are informational only; digest changes
+  are what actually roll out rebuilds.
+
+### Image versioning and tags
+
+| Image type | GitVersion | Image tag | GitHub release tag/name |
+|---|---|---|---|
+| Internal apps (`ellen`, `weather`, `skywinone`, `db-tools`) | `apps/<app>/GitVersion.yml` | app version (`0.5.11`, `4.9.2`, etc.) | `<app>/<version>` and `<app> <version>` |
+| Rebased wrapper images (`authelia`, `lldap`/`lldaptools`, `postgres`, `mysql`) | No GitVersion | upstream version (`4.39.28`, `v0.6.4`, `17.10-wolfi`, `8.0.46-wolfi`) | `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC) |
+| External repos (`insidan-api`, `insidan-web`, `adsb-state-events`) | Their own versioning | their release version | their own releases |
+
+Wrapper workflows derive the image tag and
+`org.opencontainers.image.version` label from the pinned upstream `FROM` line
+in the Dockerfile. Rebuilds of the same upstream version keep the same image
+tag and produce a new digest; Renovate updates the chart digest for that fixed
+tag.
+
+**Never publish `:latest` for new images/workflows.** Digest-pinned charts are
+the supported deployment model. (`adsb-state-events` currently still publishes
+a legacy `:latest` tag in its own workflow; that is a future cleanup item.)
+
+## 3. How Images Are Packaged
+
+Choose the smallest runtime that correctly runs the application. The core
+principle is: use `scratch` for truly static binaries, a minimal Wolfi rootfs
+for anything that needs glibc/dynamic libraries, and rebase upstream binaries
+rather than shipping a full upstream OS image.
+
+### Decision matrix
+
+| Workload | Approach | Examples |
+|---|---|---|
+| Static Rust binary | `scratch`, compile for `x86_64-unknown-linux-musl` with `+crt-static -C relocation-model=static`, prefer `rustls` over OpenSSL | `insidan-api`, `adsb-state-events` |
+| Static/static-pie Go or Rust binary from upstream | `scratch`, copy binary + required assets/certs/templates | `lldap` |
+| Dynamic/glibc app or upstream binary | Minimal Wolfi glibc rootfs built from `cgr.dev/chainguard/wolfi-base`, copied into `scratch` or used as runtime | `authelia` |
+| Python (`uv`) app | Chainguard Python `latest-dev` builder + `latest` runtime (both Wolfi) | `ellen`, `weather` |
+| Java / Tomcat app | Wolfi OpenJDK 21 headless runtime, pre-extract WAR | `skywinone` |
+| Database / tooling that must run an upstream entrypoint or CLI | Wolfi rootfs with required binaries/libs/entrypoint; document why shell/tools are required | `postgres`, `mysql`, `db-tools` |
+| Shell/CLI helper for init containers or bootstrap Jobs | Separate minimal Wolfi helper image (do not add shells to a shell-free runtime) | `lldaptools` for `lldap` |
+| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex/Redis, external-secrets, k3s infrastructure |
+
+### `scratch` rules
+
+- Compile truly static binaries (for Rust: `x86_64-unknown-linux-musl`,
+  `+crt-static`, `-C relocation-model=static`; verify with `readelf -l` that
+  there is no `INTERP` and `readelf -d` has no `NEEDED`; prefer `rustls` over
+  `native-tls`/OpenSSL).
+- Copy only what the binary needs: CA bundle
+  (`/etc/ssl/certs/ca-certificates.crt` and `SSL_CERT_FILE`/`SSL_CERT_DIR`),
+  `tzdata` if timezone conversion is used, `/etc/passwd`/`/etc/group` entries if
+  libc/app requires a numeric user lookup, and required static assets.
+- Set numeric `USER` (matching the chart securityContext), `ENV HOME=/tmp`, and
+  make app files non-writable. Make sure `/tmp` is a writable `emptyDir`/tmpfs
+  when running with a read-only rootfs.
+- Remember `scratch` has no `/etc/mime.types` (Go web servers serving JS/TS
+  assets must register MIME types explicitly), no shell, no package manager,
+  and no timezone database.
+
+### Wolfi rules
+
+- Pin the Wolfi base (`cgr.dev/chainguard/wolfi-base:latest@sha256:...` or a
+  Chainguard runtime image) by digest, just like every other `FROM`.
+- Run `apk add --no-cache <needed packages>` only in a builder stage; final
+  images should not contain `apk` or a package manager. Remove `busybox`
+  manually if it remains from the base (verify with `test ! -e /bin/busybox`
+  or `test ! -e /bin/sh` as appropriate) and remove `/var/cache/apk`, `/etc/apk`,
+  `/lib/apk`, `/usr/share/apk`, `/sbin/apk`, `/usr/bin/apk`.
+- Wolfi uses glibc and symlinks `/bin -> usr/bin`, `/lib -> usr/lib`, and
+  `/var/run -> ../run`. Install binaries under `/usr/bin`/`/usr/local/bin`,
+  not `/bin`; when staging a rootfs under `/out`, stage `/var/run` content under
+  `/out/run/...` to avoid BuildKit symlink collision errors.
+- Use `glibc-locale-en` and explicit `LANG=en_US.utf8` where database collation
+  matters (Postgres). Install `tzdata` or copy `/usr/share/zoneinfo` for apps
+  needing timezone data. Python `ZoneInfo` needs the `tzdata` Python package
+  when the runtime has no system zoneinfo.
+- Avoid Alpine/musl bases for native Python wheels and JNI code; Wolfi glibc
+  is the default for those workloads.
+- Keep runtime shells/tools only when required by the chart or app entrypoint
+  (for example database entrypoints and `db-tools`). Otherwise split helper
+  tooling into a separate image.
+
+### Rebasing upstream binaries
+
+Pattern used for `authelia`, `lldap`, `postgres`, and `mysql`:
+
+```dockerfile
+FROM <upstream>:<tag>@sha256:<digest> AS upstream
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:<digest> AS builder
+# install runtime packages / create user / copy entrypoint ...
+FROM scratch
+COPY --from=builder / /
+COPY --from=upstream --chown=0:0 /app/... /app/...
+LABEL org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.source="https://github.com/linkopingsfallskarmsklubb/infrastructure"
+USER <numeric-uid>:<numeric-gid>
+```
+
+- Copy the **complete runtime tree** needed by the app, not just the binary.
+  Verify assets, templates, front-end files, plugins, and shared libraries
+  against the upstream image. Missing `/app/app` in `lldap` broke its web UI
+  even though the binary started.
+- Copy entrypoint scripts from the upstream stage only if needed; preserve
+  required `/etc` config (for MySQL, `/etc/my.cnf` and `/usr/share/mysql-8.0`;
+  for Postgres, `docker-entrypoint.sh`).
+- Verify every binary/plugin resolves shared libraries in the final image.
+  Wolfi runtimes often lack `ldd`; use `LD_TRACE_LOADED_OBJECTS=1 <binary>` or
+  test actually starting the project. Do not assume `ldd` is available.
+- Add non-root user/group entries matching the chart's numeric UID/GID and
+  create/chown data, run, and temp directories. Check the database's existing
+  data directory version/locale compatibility; no on-disk format change is
+  allowed without an explicit migration plan.
+- Do not upgrade PostgreSQL major (17 → 19 is deferred and suppressed in
+  Renovate) or MySQL major/minor (stays 8.0.46; 9.x needs a separate migration).
+
+### Python, Java and helper-image notes
+
+- **Python (`uv`)**: use `cgr.dev/chainguard/python:latest-dev@sha256` as
+  builder and `cgr.dev/chainguard/python:latest@sha256` as runtime, pin the
+  Python version in `.python-version`/`pyproject.toml`, copy the `.venv`, run
+  `rm -f /app/.lock /app/.venv/.lock`, `chown -R root:root /app`, and
+  `chmod -R a-w /app`. Runtime should have no shell.
+- **Java**: use Wolfi headless OpenJDK packages in the builder and copy the JRE
+  into `scratch`; pre-extract WARs when the framework (e.g. Micronaut) needs an
+  exploded directory. Verify checksums for downloadable artifacts.
+- **Helper images**: a multi-stage `apps/<app>/Dockerfile` may expose
+  `target: runtime` and `target: tools`. Publish both images with the same
+  tag workflow and pin both in chart values (`image` and `toolsImage`). Never
+  put `curl`, `wget`, `bash`, `jq`, etc. in a shell-free runtime just for a
+  chart init/bootstrap Job.
+
+## 4. Hardening Invariants
+
+These apply to every image built here:
+
+1. **Pinned origins:** pin the Dockerfile syntax directive (`# syntax=...@sha256`)
+   and every `FROM` image by digest. Do not use unpinned mutable tags.
+2. **Allow-list build context:** `.dockerignore` should start with `*` and
+   explicitly `!` only required build inputs for source-built apps. Never copy
+   `.git`, `.env`, local caches, test artifacts or credentials into the image.
+   Context-free rebase Dockerfiles can exclude `.git`, docs and scripts.
+3. **Non-root numeric user:** set numeric `USER` (e.g. `65532:65532`,
+   `10001:10001`, `1000:1000`, `70:70`, `999:999`) matching the chart
+   `securityContext`. Set `HOME=/tmp` or a writable app directory as needed.
+4. **Read-only rootfs compatible:** app code/config files must be owned
+   `root:root` and non-writable (`0444`/`0555` or `chmod -R a-w`). Writable
+   state belongs on mounted volumes/emptyDir (`/tmp`, database data dirs).
+5. **No secrets in build args/env:** never pass tokens/passwords via `ARG` or
+   `ENV`; use BuildKit `--mount=type=secret` if a build ever needs credentials.
+6. **Minimal shell surface:** prefer shell-free runtimes. Do not add package
+   managers, compilers, `curl`/`wget`, Python/Perl, or privilege escalation
+   tools to distroless runtimes. If tools are needed, use a dedicated helper
+   image and document the reason.
+7. **Non-privileged ports:** listen on ports `>= 1024` (8000, 8080, etc.).
+8. **OCI metadata:** add `org.opencontainers.image.version` and
+   `org.opencontainers.image.source` labels (wrapper images via the
+   `UPSTREAM_VERSION` build arg).
+9. **No `:latest`:** publish versioned tags only (see exceptions note above).
+
+### Required image tests
+
+Every `apps/<app>/scripts/image-tests/run.sh` must run in PR CI and verify at
+least:
+
+- `USER` is the expected numeric non-root user;
+- shell-free runtimes genuinely reject `/bin/sh` (when applicable);
+- the binary/entrypoint starts and reports the expected version;
+- required assets/entrypoints/templates are present (for example LLDAP
+  `/app/app/index.html`; use `container export | tar -tf -` or another
+  engine-compatible method for shell-free images);
+- for databases/entrypoints: fresh initialization on a read-only rootfs,
+  expected locale, and data compatibility with existing data directories where
+  possible.
+
+Tests accept `CONTAINER_ENGINE` (`docker` in GitHub Actions, rootless `podman`
+locally) and must not require network access beyond the image itself.
+
+Workflow conventions:
+- PR workflows build once (`load: true`, `push: false`) and run image tests;
+  `Build, Push, and Release` runs only on non-PR events.
+- Build/push uses SBOM + provenance, `platforms: linux/amd64`, and GAR
+  credentials via `GCP_SA_KEY`.
+- Keep `concurrency` groups so PR runs cancel and main/release runs serialize.
+- Internal apps run GitVersion (`gittools/actions` v5 + GitVersion `7.0.x`);
+  wrapper apps do not.
+
+## 5. Chart Conventions
+
+- Images must be pinned in `charts/<name>/values.yaml` as:
+
+  ```yaml
+  image:
+    repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/<image>
+    tag: "<upstream-or-app-tag>"
+    digest: sha256:<64-hex>
+    pullPolicy: IfNotPresent
+  ```
+
+- Templates use:
+  `image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"`
+- Authelia subchart uses the `registry` / `repository` / `tag`
+  `"<version>@sha256:<digest>"` format.
+- LLDAP uses both `image` (runtime) and `toolsImage` (init/bootstrap helper);
+  both blocks require digests.
+- Keep the exact three-line (`repository`/`tag`/`digest`) shape: the Renovate
+  custom regex managers depend on it. Verify with Renovate dashboard/PRs after
+  changing chart image blocks.
+- Do not use `helm-values` Renovate manager for these images; it is disabled to
+  avoid duplicate/conflicting extraction.
+- Render charts before committing:
+  - `helm template <release> charts/<chart>`
+  - Authelia has a Helm dependency; run `helm dependency build charts/authelia`
+    (gitignored under `charts/**/charts`) before `helm template`, then remove
+    the generated dependency directory if desired.
+- Keep chart securityContexts aligned with image `USER`, filesystem layout,
+  and writable mounts.
+
+## 6. Renovate and Updates
+
+`renovate.json` in this repo:
+- Uses Mend Community Cloud with the `GAR_READER_KEY_B64` repo secret in
+  `hostRules` for `europe-west1-docker.pkg.dev` (service account has read-only
+  Artifact Registry access).
+- Custom regex managers extract chart image `repository/tag/digest` blocks and
+  Authelia's `tag@digest`.
+- First-party GAR image tag bumps are disabled; digest updates are enabled and
+  grouped as `image digests`. Rebuilds of the same tag produce new digests and
+  Renovate opens the chart update PR automatically.
+- Internal app chart tag bumps (new app release versions) are manual; wrapper
+  upstream tag bumps are explicit too.
+- Dockerfile `FROM` digests are pinned/tracked; `gittools/actions` and other
+  GitHub Actions are grouped.
+- Postgres major updates are disabled until a manual dump/restore migration;
+  MySQL major/minor updates are disabled (stays on 8.0.x).
+- App repositories (`insidan-api`, `insidan-web`, `adsb-state-events`) have
+  their own `renovate.json` files for Cargo/npm/Dockerfile/action dependencies.
+
+When adding a new image/app:
+1. Add build files/workflow/image test under `apps/<app>/` and
+   `.github/workflows/<app>.yml` (see `docs/packaging-applications.md`).
+2. Merge the build PR; the workflow publishes to GAR and creates a release.
+3. Query the published digest/tag, add/update chart values and templates.
+4. Update `docs/wolfi-images.md` (and this file if conventions change).
+5. Confirm Renovate detects the new chart dependency (dependency dashboard/PR).
+
+## 7. Local Tooling and Commands
+
+- This environment has **no `docker` CLI**; use rootless `podman`:
+  ```sh
+  podman build --platform linux/amd64 -t <app>:test apps/<app>
+  # for wrapper images pass the upstream version label build arg:
+  podman build --platform linux/amd64 --build-arg UPSTREAM_VERSION=4.39.28 -t authelia:test apps/authelia
+  # lldap has two targets:
+  podman build --platform linux/amd64 --build-arg UPSTREAM_VERSION=v0.6.4 --target runtime -t lldap:test apps/lldap
+  podman build --platform linux/amd64 --build-arg UPSTREAM_VERSION=v0.6.4 --target tools -t lldap-tools:test apps/lldap
+  bash apps/<app>/scripts/image-tests/run.sh <app>:test
+  ```
+- `CONTAINER_ENGINE=podman` is auto-detected by image tests when `docker` is
+  absent.
+- `helm`, `kubectl`, `gcloud`, and `skopeo` are available locally. `kubectl`
+  points at the development k3s node `seagull`; `gcloud` is authenticated for
+  project `bitnami-ch3rudc`.
+- Inspect images/digests:
+  ```sh
+  gcloud artifacts docker images describe \
+    europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/<image>:<tag> \
+    --format='value(image_summary.digest)'
+  ```
+- `skopeo inspect` is useful for checking upstream image config/env/file layout.
+
+## 8. Safety and Scope Rules for Agents
+
+- Treat live clusters, GCP, and GitHub account state as sensitive. Do not
+  modify production/live systems, delete resources, force-push, open/merge
+  releases, or merge PRs unless the user explicitly asks. Read-only inspection
+  is allowed.
+- Never overwrite or clean up unrelated local edits or user worktrees. Use
+  dedicated worktrees under `/home/masen/dev/lfk/insidan-work/` when needed.
+- Do not report success without running the relevant build/image tests (and
+  `helm template` for chart changes).
+- Keep documentation in sync: update `docs/wolfi-images.md`,
+  `docs/packaging-applications.md`, and `AGENTS.md` when changing image
+  conventions, exceptions, or release flows.
+- **Cloud promotion is explicit** — see Section 2. Do not bump
+  `clusters/cloud/manifests/values.yaml` as part of an unrelated image change.
+
+## 9. Known Exceptions and Gotchas
+
+Intentional upstream-image exceptions are documented in
+`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack, Argo CD
+Dex/Redis managed by upstream chart, External Secrets operator, k3s
+infrastructure). The `busybox` init container in postgres/mysql charts is a
+pinned tiny chown helper.
+
+Lessons learned from real incidents:
+- Always copy **assets**, not just binaries, when rebasing upstream images
+  (`lldap` `/app/app`).
+- Chart scripts' health endpoints must match the image's actual endpoint
+  (`lldap` `/health`, not `/api/health`).
+- `apk del busybox` can report busybox cannot be removed from `wolfi-base`;
+  explicitly remove `/bin/busybox`, `/usr/bin/busybox`, unwanted symlinks and
+  `/bin/sh` when building a shell-free image, and verify with the image test.
+- In BuildKit, `COPY --chmod=0444 src /new/dir/file` can apply restrictive
+  modes to auto-created parent directories; stage directories in the builder
+  with `install -d -m 0755` and copy the staged tree without `--chmod` when
+  permissions matter.
+- For Python `uv`, delete `/app/.lock`/`/app/.venv/.lock` and strip write bits
+  from `/app` so read-only rootfs works.
+- For `scratch` Go/Node-served apps, register MIME types explicitly or serve
+  static assets with a server that knows them.
+- Never let `:latest` be deployed; use digests and explicit tags.
+
+See `docs/packaging-applications.md` for end-to-end recipes and
+`docs/wolfi-images.md` for the current image inventory and exceptions.
