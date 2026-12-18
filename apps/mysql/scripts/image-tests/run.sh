@@ -36,7 +36,7 @@ fi
 # read-only root filesystem using temporary persistent/socket directories.
 $ENGINE run --rm -i \
   --read-only \
-  --tmpfs /tmp \
+  --tmpfs /tmp:mode=1777 \
   --tmpfs /var/lib/mysql:size=512m,mode=1777 \
   --tmpfs /var/run/mysqld:mode=1777 \
   -e MYSQL_ROOT_PASSWORD=test-root-password \

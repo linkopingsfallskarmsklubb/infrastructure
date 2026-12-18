@@ -37,8 +37,8 @@ fi
 # read-only root filesystem, then query the temporary server over its socket.
 $ENGINE run --rm -i \
   --read-only \
-  --tmpfs /tmp \
-  --tmpfs /var/run/postgresql \
+  --tmpfs /tmp:mode=1777 \
+  --tmpfs /var/run/postgresql:mode=1777 \
   --entrypoint /bin/bash "$IMAGE" -s <<'BASH'
 set -euo pipefail
 export PGDATA=/tmp/pgdata
