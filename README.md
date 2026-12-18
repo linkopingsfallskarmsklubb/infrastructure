@@ -97,3 +97,10 @@ Once this change is pushed to the `main` branch, Argo CD will automatically upda
 * **Cloud:** `clusters/cloud/manifests/values.yaml`
 * **Dropzone (DZ):** `clusters/dz/manifests/values.yaml`
 * **Development:** `clusters/development/manifests/values.yaml`
+
+## Documentation
+
+* [`AGENTS.md`](./AGENTS.md) — repository map, workflows, image hardening invariants, and rules for coding agents.
+* [`docs/wolfi-images.md`](./docs/wolfi-images.md) — current image inventory, tag conventions, exceptions, and database version notes.
+* [`docs/packaging-applications.md`](./docs/packaging-applications.md) — how to package custom applications with `scratch`, Wolfi, or upstream rebases.
+* [`k3s/README.md`](./k3s/README.md) — k3s cluster setup details.
