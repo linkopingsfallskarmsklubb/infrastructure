@@ -1,6 +1,6 @@
 dependencies:
 - name: authelia
   repository: https://charts.authelia.com
-  version: 0.11.22
-digest: sha256:366337c6c56881be60d17260f6391cf1c2e80da0bae450beed5fd5fed8d9aa6e
-generated: "2026-11-26T16:59:05.056120535+01:00"
+  version: 0.11.23
+digest: sha256:717984551bd8e24c3559719978fc35d4ad84f4b72ac91b2c98b87423d67071f1
+generated: "2026-12-18T07:32:08.664134943Z"
