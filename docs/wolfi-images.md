@@ -27,6 +27,19 @@ All images in this table are built and pushed by per-app workflows in
 digests (via `renovate.json` custom managers for chart values) and upstream
 base-image digests in Dockerfiles.
 
+## Image tags
+
+- Internal apps use their GitVersion release version as the image tag
+  (`insidan-web:4.9.2`, `weather:0.5.11`, `adsbstateevents:0.4.x`, etc.).
+- Rebased wrapper images use the **upstream application version** as the image
+  tag (`authelia:4.39.28`, `lldap:v0.6.4`, `postgres:17.10-wolfi`,
+  `mysql:8.0.46-wolfi`). Rebuilds of the same upstream version keep the tag and
+  produce a new digest, which is the actual deployed identity; Renovate updates
+  the chart digest pinned for that tag. The `org.opencontainers.image.version`
+  label records the upstream version.
+- GitVersion release tags (`authelia/0.1.x`, `lldap/0.1.x`, etc.) are kept for
+  CI/build-history auditing only and are not used as container image tags.
+
 ## Intentional exceptions
 
 These images are not rebased onto Wolfi:
