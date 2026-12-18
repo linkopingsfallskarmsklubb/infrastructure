@@ -1,7 +1,7 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/adsbstateevents
-  tag: "0.4.6"
-  digest: sha256:c3a330f1d11a867715935310046989133c95679e79853604a8faf3d5c13b9666
+  tag: "0.4.8"
+  digest: sha256:8a99cb77cb51340fe9be4ccc953edd91ec4cef68e70259b4956bb61a67bcef77
   pullPolicy: Always
 
 replicaCount: 1
