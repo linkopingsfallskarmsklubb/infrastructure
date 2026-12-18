@@ -69,17 +69,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v5.0.0
-        with:
-          versionSpec: "7.0.x"
-
-      - name: Determine Version
-        id: gitversion
-        uses: gittools/actions/gitversion/execute@v5.0.0
-        with:
-          configFilePath: apps/lldap/GitVersion.yml
-
       - name: Extract Upstream Version
         id: upstream
         run: |
@@ -87,6 +76,7 @@ jobs:
           tag=$(grep -m1 '^FROM docker.io/lldap/lldap:' apps/lldap/Dockerfile | sed -E 's#^FROM [^:]+:([^@[:space:]]+).*#\1#')
           test -n "$tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -137,8 +127,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: lldap/${{ steps.gitversion.outputs.majorMinorPatch }}
-          name: lldap ${{ steps.gitversion.outputs.majorMinorPatch }}
+          tag_name: lldap/${{ steps.upstream.outputs.tag }}-${{ steps.upstream.outputs.timestamp }}
+          name: lldap ${{ steps.upstream.outputs.tag }}-${{ steps.upstream.outputs.timestamp }}
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
