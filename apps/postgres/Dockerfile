@@ -45,6 +45,10 @@ RUN set -eux; \
 
 FROM scratch
 
+ARG UPSTREAM_VERSION
+LABEL org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.source="https://github.com/linkopingsfallskarmsklubb/infrastructure"
+
 ENV HOME=/var/lib/postgresql \
     LANG=en_US.utf8 \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

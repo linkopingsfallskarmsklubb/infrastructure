@@ -80,6 +80,14 @@ jobs:
         with:
           configFilePath: apps/lldap/GitVersion.yml
 
+      - name: Extract Upstream Version
+        id: upstream
+        run: |
+          set -euo pipefail
+          tag=$(grep -m1 '^FROM docker.io/lldap/lldap:' apps/lldap/Dockerfile | sed -E 's#^FROM [^:]+:([^@[:space:]]+).*#\1#')
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -104,7 +112,9 @@ jobs:
           sbom: true
           provenance: true
           tags: |
-            europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap:${{ steps.gitversion.outputs.majorMinorPatch }}
+            europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap:${{ steps.upstream.outputs.tag }}
+          build-args: |
+            UPSTREAM_VERSION=${{ steps.upstream.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -118,7 +128,9 @@ jobs:
           sbom: true
           provenance: true
           tags: |
-            europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools:${{ steps.gitversion.outputs.majorMinorPatch }}
+            europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools:${{ steps.upstream.outputs.tag }}
+          build-args: |
+            UPSTREAM_VERSION=${{ steps.upstream.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
