@@ -1,18 +1,20 @@
-mode: ContinuousDeployment
-tag-prefix: mysql/
-major-version-bump-message: "(?i)^breaking(:|\\()|BREAKING CHANGE"
-minor-version-bump-message: "(?i)^feat(:|\\()"
-patch-version-bump-message: "(?i)^fix(:|\\()"
-branches:
-  main:
-    regex: ^main$
-    mode: ContinuousDeployment
-    label: ''
-    increment: Patch
-    track-merge-target: false
-    tracks-release-branches: false
-    is-release-branch: false
-ignore:
-  sha: []
-  paths:
-    - '^(?!apps/mysql/).*'
+calculation:
+  branches:
+    main:
+      increment: Patch
+      is-release-branch: false
+      label: ''
+      mode: ContinuousDeployment
+      regex: ^main$
+      track-merge-target: false
+      tracks-release-branches: false
+  ignore:
+    paths:
+      - "^(?!apps/mysql/).*"
+    sha: []
+  major-version-bump-message: "(?i)^breaking(:|\\()|BREAKING CHANGE"
+  minor-version-bump-message: "(?i)^feat(:|\\()"
+  mode: ContinuousDeployment
+  patch-version-bump-message: "(?i)^fix(:|\\()"
+  tag-prefix: mysql/
+output: {}
