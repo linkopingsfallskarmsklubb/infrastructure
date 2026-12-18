@@ -5,8 +5,7 @@ Chainguard Wolfi bases and published to Google Artifact Registry under
 `europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker`. Deployments consume images
 by digest (`repository@sha256:...`); tags are informational only.
 
-For repository rules and agent guidance see [`AGENTS.md`](../AGENTS.md). For
-step-by-step recipes on choosing and building a runtime see
+For step-by-step recipes on choosing and building a runtime see
 [`docs/packaging-applications.md`](./packaging-applications.md).
 
 ## Images

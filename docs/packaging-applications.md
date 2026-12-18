@@ -1,11 +1,9 @@
 # Packaging Custom Applications
 
 This guide explains how first-party applications and upstream wrapper images
-are packaged in `LFK Infrastructure`. It complements:
-
-- [`AGENTS.md`](../AGENTS.md) — repository rules, workflow and invariants.
-- [`docs/wolfi-images.md`](./wolfi-images.md) — current image inventory, tag
-  conventions and intentional exceptions.
+are packaged in `LFK Infrastructure`. For the current image inventory, tag
+conventions and intentional exceptions, see
+[`docs/wolfi-images.md`](./wolfi-images.md).
 
 The hardening approach is built around these shared patterns: minimal Wolfi
 or `scratch` runtime, immutable app files, numeric non-root users, no shells or
