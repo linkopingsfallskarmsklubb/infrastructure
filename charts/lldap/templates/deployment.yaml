@@ -21,8 +21,8 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          image: "{{ .Values.toolsImage.repository }}@{{ required "toolsImage.digest is required" .Values.toolsImage.digest }}"
+          imagePullPolicy: {{ .Values.toolsImage.pullPolicy }}
           command: ["/bin/sh", "-c"]
           args:
             - |
