@@ -68,7 +68,9 @@
       "enabled": false
     },
     {
-      "matchPackageNames": ["docker.io/library/postgres"],
+      "description": "PostgreSQL major upgrades require a manual dump/restore migration; keep majors disabled",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     }
