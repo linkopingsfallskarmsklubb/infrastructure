@@ -86,6 +86,7 @@ COPY --from=runtime-builder /etc/ssl/certs /etc/ssl/certs
 COPY --from=runtime-builder /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=upstream --chown=0:0 --chmod=0555 /app/lldap /app/lldap
 COPY --from=upstream --chown=0:0 --chmod=0444 /app/lldap_config.docker_template.toml /app/lldap_config.docker_template.toml
+COPY --from=upstream --chown=0:0 /app/app /app/app
 
 USER 1000:1000
 EXPOSE 17170 3890

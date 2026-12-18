@@ -4,6 +4,7 @@ kind: Job
 metadata:
   name: {{ .Release.Name }}-bootstrap
   annotations:
+    argocd.argoproj.io/sync-options: Force=true
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
@@ -32,7 +33,7 @@ spec:
               export LLDAP_ADMIN_PASSWORD="$LLDAP_LDAP_USER_PASS"
               
               echo "Waiting for LLDAP to be ready at $LLDAP_URL..."
-              until wget -qO- "$LLDAP_URL/api/health" > /dev/null 2>&1; do
+              until wget -qO- "$LLDAP_URL/health" > /dev/null 2>&1; do
                 echo "LLDAP not ready, sleeping..."
                 sleep 2
               done
