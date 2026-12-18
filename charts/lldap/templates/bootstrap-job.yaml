@@ -14,7 +14,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bootstrap
-          image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
+          image: "{{ .Values.toolsImage.repository }}@{{ required "toolsImage.digest is required" .Values.toolsImage.digest }}"
+          imagePullPolicy: {{ .Values.toolsImage.pullPolicy }}
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
