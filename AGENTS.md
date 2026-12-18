@@ -73,10 +73,9 @@ a legacy `:latest` tag in its own workflow; that is a future cleanup item.)
 ## 3. How Images Are Packaged
 
 Choose the smallest runtime that correctly runs the application. The core
-principle (adapted from the `hm-group/kafka-base-images` guidance): use
-`scratch` for truly static binaries, a minimal Wolfi rootfs for anything that
-needs glibc/dynamic libraries, and rebase upstream binaries rather than
-shipping a full upstream OS image.
+principle is: use `scratch` for truly static binaries, a minimal Wolfi rootfs
+for anything that needs glibc/dynamic libraries, and rebase upstream binaries
+rather than shipping a full upstream OS image.
 
 ### Decision matrix
 

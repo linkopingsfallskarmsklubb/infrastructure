@@ -7,9 +7,8 @@ are packaged in `LFK Infrastructure`. It complements:
 - [`docs/wolfi-images.md`](./wolfi-images.md) — current image inventory, tag
   conventions and intentional exceptions.
 
-The hardening approach is adapted from the consumer rules and vendor-rebase
-patterns in the `hm-group/kafka-base-images` guidance: minimal Wolfi or
-`scratch` runtime, immutable app files, numeric non-root users, no shells or
+The hardening approach is built around these shared patterns: minimal Wolfi
+or `scratch` runtime, immutable app files, numeric non-root users, no shells or
 package managers in runtimes unless required, pinned bases, and dedicated image
 tests.
 
