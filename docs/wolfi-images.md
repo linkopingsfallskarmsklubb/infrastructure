@@ -37,8 +37,11 @@ base-image digests in Dockerfiles.
   produce a new digest, which is the actual deployed identity; Renovate updates
   the chart digest pinned for that tag. The `org.opencontainers.image.version`
   label records the upstream version.
-- GitVersion release tags (`authelia/0.1.x`, `lldap/0.1.x`, etc.) are kept for
-  CI/build-history auditing only and are not used as container image tags.
+- Wrapper workflows do not use GitVersion. Their GitHub releases use the tag
+  and title `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
+  `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC build timestamp), e.g.
+  `authelia/4.39.28-20261218144100`. These release tags are immutable build
+  history; container image tags remain the upstream versions above.
 
 ## Intentional exceptions
 
