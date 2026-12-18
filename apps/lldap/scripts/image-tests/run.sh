@@ -30,6 +30,20 @@ echo "$version" | grep -q 'lldap 0\.6\.4' || {
   exit 1
 }
 
+# The runtime image must include the front-end assets served from ./app.
+container_id="$($ENGINE create "$IMAGE")"
+cleanup() {
+  $ENGINE rm -f "$container_id" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+files="$($ENGINE export "$container_id" | tar -tf -)"
+grep -qE '(^|/)app/app/index\.html$' <<<"$files" || {
+  echo "ERROR: runtime image is missing /app/app/index.html front-end assets" >&2
+  exit 1
+}
+$ENGINE rm -f "$container_id" >/dev/null 2>&1 || true
+trap - EXIT
+
 if $ENGINE run --rm --entrypoint /sbin/apk "$IMAGE" --version >/dev/null 2>&1; then
   echo "ERROR: runtime image unexpectedly provides apk" >&2
   exit 1
