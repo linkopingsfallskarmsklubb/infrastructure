@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/skywinone
   tag: "26.3.0-0.2.0"
-  digest: sha256:8cf5d907b701641368980a3b9b2a4735b6c6c8ccae43e6a79f8611e8b31236d0
+  digest: sha256:a5624733928d039ea2b7d8626292b25fdeb1ff1d52f611df8cf7205ac702992b
   pullPolicy: IfNotPresent
 
 secretStore: secret-store
