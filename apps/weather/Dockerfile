@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM cgr.dev/chainguard/python:latest-dev@sha256:456e102a3d93ca410cc96fb697cb2f12e608a3cfe94daafb53006ef7bfc3958a AS builder
+FROM cgr.dev/chainguard/python:latest-dev@sha256:c0762e152bcd40a4e5320124fc00634cbaf170f9a76b52bde279801f0aad77cd AS builder
 
 USER root
 RUN apk add --no-cache build-base libffi-dev pkgconf
@@ -18,7 +18,7 @@ RUN rm -f /app/.lock /app/.venv/.lock \
     && chown -R root:root /app \
     && chmod -R a-w /app
 
-FROM cgr.dev/chainguard/python:latest@sha256:239da264373ca54bfbb56de061222d39bc67a5f4880fba71f3dac6da970b2dc0 AS runtime
+FROM cgr.dev/chainguard/python:latest@sha256:1dca1874f8172e0dcd241189a0677e59295b9615983dd29eed68a012d33d3613 AS runtime
 
 ENV HOME=/tmp \
     PATH=/app/.venv/bin:$PATH \
