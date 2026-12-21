@@ -2,7 +2,7 @@ authelia:
   image:
     registry: europe-west1-docker.pkg.dev
     repository: bitnami-ch3rudc/docker/authelia
-    tag: "4.39.28@sha256:5f65e639ff45c0c4b546dad5fcef7b4abea585e09f4ce58c23d7d2bdab3c2d3c"
+    tag: "4.39.28@sha256:dd61c4e09718920ba64c949c4c27dbbca170a913163b063e5d5efea22cdcacde"
 
   pod:
     securityContext:
