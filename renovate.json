@@ -10,6 +10,11 @@
       "password": "{{ secrets.GAR_READER_KEY_B64 }}"
     }
   ],
+  "argocd": {
+    "managerFilePatterns": [
+      "/^clusters\\/[^/]+\\/manifests\\/templates\\/external-secret\\.yaml$/"
+    ]
+  },
   "customManagers": [
     {
       "customType": "regex",
