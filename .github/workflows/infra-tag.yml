@@ -38,10 +38,20 @@ jobs:
         with:
           configFilePath: GitVersion.yml
 
+      - name: Ensure version is new
+        env:
+          VERSION: ${{ steps.gitversion.outputs.majorMinorPatch }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/infra/${VERSION}" >/dev/null; then
+            echo "::error::Tag infra/${VERSION} already exists — no new versioned infra commits to release." >&2
+            exit 1
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: infra/${{ steps.gitversion.outputs.majorMinorPatch }}
+          target_commitish: ${{ steps.gitversion.outputs.sha }}
           name: infra ${{ steps.gitversion.outputs.majorMinorPatch }}
           generate_release_notes: true
         env:
