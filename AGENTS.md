@@ -82,13 +82,13 @@ rather than shipping a full upstream OS image.
 | Workload | Approach | Examples |
 |---|---|---|
 | Static Rust binary | `scratch`, compile for `x86_64-unknown-linux-musl` with `+crt-static -C relocation-model=static`, prefer `rustls` over OpenSSL | `insidan-api`, `adsb-state-events` |
-| Static/static-pie Go or Rust binary from upstream | `scratch`, copy binary + required assets/certs/templates | `lldap` |
+| Static/static-pie Go or Rust binary from upstream | `scratch`, copy binary + required assets/certs/templates | `lldap`, `external-secrets` |
 | Dynamic/glibc app or upstream binary | Minimal Wolfi glibc rootfs built from `cgr.dev/chainguard/wolfi-base`, copied into `scratch` or used as runtime | `authelia` |
 | Python (`uv`) app | Chainguard Python `latest-dev` builder + `latest` runtime (both Wolfi) | `ellen`, `weather` |
 | Java / Tomcat app | Wolfi OpenJDK 21 headless runtime, pre-extract WAR | `skywinone` |
 | Database / tooling that must run an upstream entrypoint or CLI | Wolfi rootfs with required binaries/libs/entrypoint; document why shell/tools are required | `postgres`, `mysql`, `db-tools` |
 | Shell/CLI helper for init containers or bootstrap Jobs | Separate minimal Wolfi helper image (do not add shells to a shell-free runtime) | `lldaptools` for `lldap` |
-| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex/Redis, external-secrets, k3s infrastructure |
+| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex/Redis, k3s infrastructure |
 
 ### `scratch` rules
 
@@ -338,8 +338,7 @@ When adding a new image/app:
 
 Intentional upstream-image exceptions are documented in
 `docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack, Argo CD
-Dex/Redis managed by upstream chart, External Secrets operator, k3s
-infrastructure). The `busybox` init container in postgres/mysql charts is a
+Dex/Redis managed by upstream chart, k3s infrastructure). The `busybox` init container in postgres/mysql charts is a
 pinned tiny chown helper.
 
 Lessons learned from real incidents:

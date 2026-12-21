@@ -10,11 +10,6 @@
       "password": "{{ secrets.GAR_READER_KEY_B64 }}"
     }
   ],
-  "argocd": {
-    "managerFilePatterns": [
-      "/^clusters\\/[^/]+\\/manifests\\/templates\\/external-secret\\.yaml$/"
-    ]
-  },
   "customManagers": [
     {
       "customType": "regex",
@@ -34,6 +29,16 @@
         "registry:[ \\t]*(?<registry>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+repository:[ \\t]*(?<repository>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+tag:[ \\t]*[\"']?(?<currentValue>[^@\"'\\r\\n]+)@(?<currentDigest>sha256:[a-f0-9]{64})[\"']?"
       ],
       "depNameTemplate": "{{{registry}}}/{{{repository}}}",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "External Secrets Helm subchart image repository/tag@digest",
+      "managerFilePatterns": ["/^charts\\/external-secrets\\/values\\.yaml$/"],
+      "matchStrings": [
+        "repository:[ \\t]*(?<depName>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+tag:[ \\t]*[\"']?(?<currentValue>[^@\"'\\r\\n]+)@(?<currentDigest>sha256:[a-f0-9]{64})[\"']?"
+      ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
     }
