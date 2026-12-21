@@ -2,8 +2,8 @@ host: insidan.linkopingsfallskarmsklubb.se
 replicaCount: 1
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/insidanapi
-  tag: "4.7.3"
-  digest: sha256:f2566019fb33954c0e26e51d3821ddc16d731980c7607dd743a4c72848de1961
+  tag: "4.8.0"
+  digest: sha256:51f8107c4ef4e335efb34c06b0fadbf4e5d5fe408870256ef417d87e6389a5bf
   pullPolicy: Always
 
 secretStore: secret-store
