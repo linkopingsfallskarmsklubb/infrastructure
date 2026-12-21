@@ -210,7 +210,7 @@ ENTRYPOINT ["/app/authelia"]
   `UPSTREAM_VERSION` build arg, and pushes under the upstream tag. GitHub
   release tags are timestamped and do not use GitVersion.
 
-### 4.5 Upstream static binary on `scratch` + helper image (`lldap` pattern)
+### 4.5 Upstream static binary on `scratch` (`lldap` / `external-secrets` patterns)
 
 - `FROM docker.io/lldap/lldap:<tag>@sha256:... AS upstream`.
 - Runtime stage is `FROM scratch`, copies the static-pie `/app/lldap`, config
@@ -230,6 +230,14 @@ ENTRYPOINT ["/app/authelia"]
   exist in the pinned version: health is `/health` (not `/api/health`).
   When Job specs change, ensure Argo can replace immutable Jobs
   (`argocd.argoproj.io/sync-options: Force=true`).
+
+For a single-binary static Go operator such as `external-secrets`, the same
+`scratch` pattern applies without a helper image: copy `/usr/bin/external-secrets`
+plus CA certs, `tzdata`, and a `1777` `/tmp` from a minimal Wolfi builder, set
+`USER 1000:1000`, and use `--help` in the image test. Check the upstream Helm
+chart for **multiple image fields** — external-secrets 3.0 uses
+`image`, `webhook.image`, and `certController.image` — and override all of them
+to the same pinned GAR digest (see `charts/external-secrets/values.yaml`).
 
 ### 4.6 Rebased database binaries (`postgres`, `mysql`)
 

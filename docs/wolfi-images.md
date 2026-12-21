@@ -17,6 +17,7 @@ For step-by-step recipes on choosing and building a runtime see
 | `ellen` | `apps/ellen` | Chainguard Python (Wolfi) | Shell-free |
 | `weather` | `apps/weather` | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
 | `skywinone` | `apps/skywinone` | Wolfi OpenJDK 21 + Tomcat 10 | Exploded WAR, shell-free |
+| `external-secrets` | `apps/external-secrets` | `scratch`, static Go | Upstream operator binary copied from pinned image, shell-free |
 | `db-tools` | `apps/db-tools` | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries |
 | `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | `scratch`, static musl | Shell-free |
 | `authelia` | `apps/authelia` | Wolfi glibc rootfs | Upstream binary copied from pinned image, shell-free |
@@ -68,8 +69,6 @@ These images are not rebased onto Wolfi:
 - **Argo CD platform** (`quay.io/argoproj/argocd`, Dex, Redis): deployed and
   versioned by the upstream `argo-cd` Helm chart. Chart updates are tracked by
   Renovate. Redis can be swapped for a pinned hardened image separately if desired.
-- **External Secrets operator** (`oci.external-secrets.io/external-secrets/external-secrets`):
-  upstream cluster operator, version-tracked upstream rather than built here.
 - **k3s cluster infrastructure** (Traefik, CoreDNS, local-path-provisioner,
   metrics-server, svclb): managed by k3s itself.
 
