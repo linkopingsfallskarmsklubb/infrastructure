@@ -218,10 +218,12 @@ entrypoint:
   symlinks (`redis-server`, `redis-cli`) are retained for the Argo CD chart.
 - `argocd` packages the pinned upstream `quay.io/argoproj/argocd`
   binaries/tools (`argocd` + component symlinks, Helm/Kustomize/git-lfs,
-  wrapper/entrypoint scripts, `connect-proxy`, `/etc/gitconfig`) and adds
+  wrapper/entrypoint scripts, `connect-proxy`, `/etc/gitconfig`) plus the
+  pinned `ghcr.io/dexidp/dex` `dex` binary and `/srv/dex/web` assets, and adds
   Wolfi git, GPG, OpenSSH client, tini, coreutils, bash/`/bin/sh`, CA certs,
-  and tzdata. Shell is required (repo-server `copyutil` runs `sh -c`, wrappers
-  are `/bin/sh`); UID/GID 999, `/home/argocd`, `/app/config/...`,
+  and tzdata. `argocd-dex rundex` execs `dex` from `PATH`, so the binary must
+  stay in the image. Shell is required (repo-server `copyutil` runs `sh -c`,
+  wrappers are `/bin/sh`); UID/GID 999, `/home/argocd`, `/app/config/...`,
   `/etc/ssh/ssh_known_hosts` symlink, entrypoint `/usr/bin/tini --`. The same
   image serves Argo CD Dex via the chart's `dex.image` override.
 - Verify every binary/plugin resolves shared libraries in the final image.

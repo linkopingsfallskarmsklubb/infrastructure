@@ -23,7 +23,7 @@ For step-by-step recipes on choosing and building a runtime see
 | `weather` | `apps/weather` | Dockerfile | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
 | `skywinone` | `apps/skywinone` | apko+melange | Wolfi OpenJDK 21 + Tomcat 10 | Pinned Tomcat/WAR downloads with checksums, exploded WAR, shell-free |
 | `external-secrets` | `apps/external-secrets` | apko+melange | Minimal Wolfi/static Go | Upstream binary packaged from pinned image, shell-free |
-| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD + bundled Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, used for Argo CD/Dex |
+| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD + Dex + bundled Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, used for Argo CD/Dex |
 | `db-tools` | `apps/db-tools` | apko+melange | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries + scripts |
 | `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | Dockerfile | `scratch`, static musl | Shell-free |
 | `authelia` | `apps/authelia` | apko+melange | Wolfi glibc rootfs | Upstream binary packaged from pinned image, shell-free |

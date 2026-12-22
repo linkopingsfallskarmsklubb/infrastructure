@@ -25,8 +25,15 @@ ARGOCD_MELANGE="$REPO_ROOT/apps/argocd/melange.yaml"
 expected_version="$(
   sed -n -E 's#^  upstream_image: .*:v?([^@:]+)@sha256:.*#\1#p' "$ARGOCD_MELANGE" | head -n 1
 )"
+expected_dex_version="$(
+  sed -n -E 's#^  dex_image: .*:v?([^@:]+)@sha256:.*#\1#p' "$ARGOCD_MELANGE" | head -n 1
+)"
 if [ -z "$expected_version" ]; then
   echo "ERROR: could not parse upstream_image tag from $ARGOCD_MELANGE" >&2
+  exit 1
+fi
+if [ -z "$expected_dex_version" ]; then
+  echo "ERROR: could not parse dex_image tag from $ARGOCD_MELANGE" >&2
   exit 1
 fi
 
@@ -50,6 +57,12 @@ for component in argocd-server argocd-repo-server argocd-application-controller 
 done
 $ENGINE run --rm --read-only --entrypoint /usr/local/bin/argocd "$IMAGE" \
   admin redis-initial-password --help >/dev/null
+
+dex_version="$($ENGINE run --rm --read-only --entrypoint /usr/local/bin/dex "$IMAGE" version 2>&1)"
+echo "$dex_version" | grep -Fq "Dex Version: v${expected_dex_version}" || {
+  echo "ERROR: expected Dex v${expected_dex_version}, got: $dex_version" >&2
+  exit 1
+}
 
 git_version="$($ENGINE run --rm --read-only --entrypoint /usr/bin/git "$IMAGE" --version)"
 echo "$git_version" | grep -q 'git version' || {
@@ -99,6 +112,9 @@ $ENGINE run --rm --read-only --entrypoint /bin/sh "$IMAGE" -eu -c '
   test -x /usr/local/bin/git-verify-wrapper.sh
   test -L /usr/local/bin/argocd-server
   test -L /usr/local/bin/uid_entrypoint.sh
+  test -x /usr/local/bin/dex
+  test -d /srv/dex/web
+  test -f /srv/dex/web/themes/light/styles.css
 '
 
 echo "OK: $IMAGE runs Argo CD ${expected_version} as $user with bundled tools and read-only rootfs support"
