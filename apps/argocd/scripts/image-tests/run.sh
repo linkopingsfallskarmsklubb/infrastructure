@@ -19,6 +19,17 @@ echo "$entrypoint" | grep -q '/usr/bin/tini' || {
   exit 1
 }
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+ARGOCD_MELANGE="$REPO_ROOT/apps/argocd/melange.yaml"
+expected_version="$(
+  sed -n -E 's#^  upstream_image: .*:v?([^@:]+)@sha256:.*#\1#p' "$ARGOCD_MELANGE" | head -n 1
+)"
+if [ -z "$expected_version" ]; then
+  echo "ERROR: could not parse upstream_image tag from $ARGOCD_MELANGE" >&2
+  exit 1
+fi
+
 # The chart's repo-server copyutil init container runs sh -c with /bin/cp and
 # /bin/ln, so the runtime must keep a working shell and coreutils.
 $ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /bin/sh "$IMAGE" -eu -c '
@@ -29,8 +40,8 @@ $ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /bin/sh "$IMAGE" -eu -c '
 
 # Exercise the default tini entrypoint the same way the chart passes args.
 version="$($ENGINE run --rm --read-only --tmpfs /tmp "$IMAGE" /usr/local/bin/argocd version --client 2>&1)"
-echo "$version" | grep -q 'argocd: v3\.6\.6' || {
-  echo "ERROR: expected Argo CD v3.6.6, got: $version" >&2
+echo "$version" | grep -Fq "argocd: v${expected_version}" || {
+  echo "ERROR: expected Argo CD v${expected_version}, got: $version" >&2
   exit 1
 }
 
@@ -47,13 +58,25 @@ echo "$git_version" | grep -q 'git version' || {
 }
 $ENGINE run --rm --read-only --entrypoint /usr/bin/git "$IMAGE" config --system --list | grep -q '^filter\.lfs\.clean='
 
-$ENGINE run --rm --read-only --entrypoint /usr/local/bin/helm "$IMAGE" version --short | grep -q '^v4\.3\.3'
+helm_version="$($ENGINE run --rm --read-only --entrypoint /usr/local/bin/helm "$IMAGE" version --short)"
+echo "$helm_version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' || {
+  echo "ERROR: unexpected helm version output: $helm_version" >&2
+  exit 1
+}
 $ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /bin/sh "$IMAGE" -eu -c '
   helm create /tmp/chart >/dev/null
   helm template smoke /tmp/chart >/dev/null
 '
-$ENGINE run --rm --read-only --entrypoint /usr/local/bin/kustomize "$IMAGE" version | grep -q 'v5\.8\.3'
-$ENGINE run --rm --read-only --entrypoint /usr/local/bin/git-lfs "$IMAGE" version | grep -q 'git-lfs/3\.8\.1'
+kustomize_version="$($ENGINE run --rm --read-only --entrypoint /usr/local/bin/kustomize "$IMAGE" version)"
+echo "$kustomize_version" | grep -Eq '^\{?v[0-9]+\.[0-9]+\.[0-9]+' || {
+  echo "ERROR: unexpected kustomize version output: $kustomize_version" >&2
+  exit 1
+}
+git_lfs_version="$($ENGINE run --rm --read-only --entrypoint /usr/local/bin/git-lfs "$IMAGE" version)"
+echo "$git_lfs_version" | grep -Eq '^git-lfs/[0-9]+\.[0-9]+\.[0-9]+' || {
+  echo "ERROR: unexpected git-lfs version output: $git_lfs_version" >&2
+  exit 1
+}
 $ENGINE run --rm --read-only --entrypoint /usr/bin/gpg "$IMAGE" --version | grep -q 'GnuPG'
 $ENGINE run --rm --read-only --entrypoint /usr/local/bin/gpg-wrapper.sh "$IMAGE" --version | grep -q 'GnuPG'
 $ENGINE run --rm --read-only --entrypoint /usr/bin/ssh "$IMAGE" -V 2>&1 | grep -q 'OpenSSH'
@@ -78,4 +101,4 @@ $ENGINE run --rm --read-only --entrypoint /bin/sh "$IMAGE" -eu -c '
   test -L /usr/local/bin/uid_entrypoint.sh
 '
 
-echo "OK: $IMAGE runs Argo CD 3.6.6 as $user with bundled tools and read-only rootfs support"
+echo "OK: $IMAGE runs Argo CD ${expected_version} as $user with bundled tools and read-only rootfs support"

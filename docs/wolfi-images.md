@@ -23,7 +23,7 @@ For step-by-step recipes on choosing and building a runtime see
 | `weather` | `apps/weather` | Dockerfile | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
 | `skywinone` | `apps/skywinone` | apko+melange | Wolfi OpenJDK 21 + Tomcat 10 | Pinned Tomcat/WAR downloads with checksums, exploded WAR, shell-free |
 | `external-secrets` | `apps/external-secrets` | apko+melange | Minimal Wolfi/static Go | Upstream binary packaged from pinned image, shell-free |
-| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD 3.6.6 + Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, intended for Argo CD/Dex |
+| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD + bundled Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, intended for Argo CD/Dex |
 | `db-tools` | `apps/db-tools` | apko+melange | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries + scripts |
 | `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | Dockerfile | `scratch`, static musl | Shell-free |
 | `authelia` | `apps/authelia` | apko+melange | Wolfi glibc rootfs | Upstream binary packaged from pinned image, shell-free |
@@ -91,7 +91,7 @@ runtime decision matrix and recipes for:
   (`26.3.0-0.2.0`).
 - Rebased wrapper images use the **upstream application version** as the image
   tag (`authelia:4.39.28`, `lldap:v0.6.4`, `postgres:17.10-wolfi`,
-  `mysql:8.0.46-wolfi`, `argocd:v3.6.6-wolfi`). Rebuilds of the same upstream
+  `mysql:8.0.46-wolfi`, `argocd:v<upstream>-wolfi`). Rebuilds of the same upstream
   version keep the tag and produce a new digest, which is the actual deployed
   identity; Renovate updates the chart digest pinned for that tag. The
   `org.opencontainers.image.version` label records the upstream version.
