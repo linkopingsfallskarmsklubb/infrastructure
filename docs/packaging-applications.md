@@ -287,8 +287,8 @@ pipeline:
   runs `sh -c` and the wrapper scripts are `/bin/sh`. The image runs as UID/GID
   999, preserves `/home/argocd` and `/app/config/...` (`gpg/keys` 0700 owned by
   999), links `/etc/ssh/ssh_known_hosts` to `/app/config/ssh/ssh_known_hosts`,
-  and uses `/usr/bin/tini --` as entrypoint. The same image is intended for
-  the Argo CD Dex container via a chart `dex.image` override.
+  and uses `/usr/bin/tini --` as entrypoint. The same image serves the Argo CD
+  Dex container via the chart `dex.image` override.
 
 `apko.yaml` replaces base-image assembly, `apk add`, `passwd`/`group`, and
 filesystem setup with declarative config:
@@ -497,8 +497,11 @@ Renovate's second custom manager extracts `registry`, `repository`, and
 
 The upstream `argo-cd` chart renders `repository:tag`, so pinned images use
 `tag: "<tag>@sha256:<64 hex>"` to produce a valid `repository:tag@sha256:<64 hex>`
-reference. The Argo CD chart values use this for the local `valkey` cache image;
-Renovate's Argo CD custom manager extracts `repository` and `tag@digest`.
+reference. The Argo CD chart values use this for the local `argocd` image in
+both `global.image` and `dex.image` (Dex runs `/shared/argocd-dex` from the
+same image and uses `runAsUser: 999`) and for the local `valkey` cache image.
+Renovate's Argo CD custom manager extracts `repository` and `tag@digest` for all
+three blocks.
 
 ### LLDAP helper image
 
