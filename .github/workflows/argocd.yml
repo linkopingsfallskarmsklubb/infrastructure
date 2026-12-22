@@ -1,0 +1,36 @@
+name: argocd
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "apps/argocd/**"
+      - ".github/workflows/apko-images.yml"
+      - ".github/workflows/argocd.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "apps/argocd/**"
+      - ".github/workflows/apko-images.yml"
+      - ".github/workflows/argocd.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/apko-images.yml
+    with:
+      app: argocd
+      image: argocd
+      test_tag: argocd:test
+      tag_suffix: wolfi
+    secrets:
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}

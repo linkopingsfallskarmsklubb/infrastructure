@@ -60,7 +60,7 @@ repository only pins the resulting GAR digests in the charts.
 | Internal apps (`ellen`, `weather`, `db-tools`) | `apps/<app>/GitVersion.yml` | app version (`0.5.11`, `4.9.2`, etc.) | `<app>/<version>` and `<app> <version>` |
 | `skywinone` | `apps/skywinone/GitVersion.yml` (tag prefix from previous tags) + melange `package.version` supplier | `<supplier>-<gitversion>` (`26.3.0-0.2.0`) | `skywinone/<combined>` and `skywinone <combined>` |
 | `valkey` (pure apko) | No GitVersion; static `static_version` | pinned Wolfi package version (`9.0.4-wolfi`) | `valkey/<tag>-<YYYYMMDDHHMMSS>` and `valkey <tag>-<YYYYMMDDHHMMSS>` (UTC) |
-| Rebased wrapper images (`authelia`, `external-secrets`, `lldap`/`lldaptools`, `postgres`, `mysql`) | No GitVersion | upstream version (`4.39.28`, `v3.0.0`, `v0.6.4`, `17.10-wolfi`, `8.0.46-wolfi`) | `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC) |
+| Rebased wrapper images (`authelia`, `external-secrets`, `lldap`/`lldaptools`, `postgres`, `mysql`, `argocd`) | No GitVersion | upstream version (`4.39.28`, `v3.0.0`, `v0.6.4`, `17.10-wolfi`, `8.0.46-wolfi`, `v3.6.6-wolfi`) | `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC) |
 | External repos (`insidan-api`, `insidan-web`, `adsb-state-events`) | Their own versioning | their release version | their own releases |
 
 Per-app workflows derive the image tag and
@@ -97,8 +97,9 @@ easily rebased service.
 | Java / Tomcat app | `apko` + `melange`: OpenJDK 21 packages + local package built with pinned `fetch` downloads (Tomcat/WAR checksums), exploded WAR, shell-free runtime | `skywinone` |
 | Database needing entrypoint/CLI | `apko` + `melange`: Wolfi database packages + local package for upstream binaries/entrypoint | `postgres`, `mysql` |
 | Redis-compatible cache | `apko`: pinned Wolfi Valkey packages only, UID 999, shell-free | `valkey` for Argo CD |
+| Argo CD / Dex component image | `apko` + `melange`: upstream binaries/tools + Wolfi git/gpg/ssh/tini/shell runtime | `argocd` |
 | Shell/CLI helper for init/bootstrap Jobs | Separate `apko` Wolfi image (do not add shells to shell-free runtime) | `lldaptools` for `lldap`, `db-tools` |
-| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex, k3s infrastructure |
+| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, k3s infrastructure (Argo CD chart remains upstream-managed) |
 
 ### `scratch` rules
 
@@ -151,7 +152,7 @@ cleanup.
 ### Rebasing upstream binaries (apko + melange)
 
 Pattern used for `authelia`, `external-secrets`, `lldap`/`lldaptools`,
-`postgres`, `mysql`, and `db-tools`:
+`postgres`, `mysql`, `db-tools`, and `argocd`:
 
 ```yaml
 # apps/<app>/melange.yaml
@@ -215,6 +216,14 @@ entrypoint:
   `/usr/bin/bash` with a non-executable `empty-file` path, and the image test
   verifies no executable `/bin/sh` or `/usr/bin/bash`. Redis-compatible
   symlinks (`redis-server`, `redis-cli`) are retained for the Argo CD chart.
+- `argocd` packages the pinned upstream `quay.io/argoproj/argocd:v3.6.6`
+  binaries/tools (`argocd` + component symlinks, Helm/Kustomize/git-lfs,
+  wrapper/entrypoint scripts, `connect-proxy`, `/etc/gitconfig`) and adds
+  Wolfi git, GPG, OpenSSH client, tini, coreutils, bash/`/bin/sh`, CA certs,
+  and tzdata. Shell is required (repo-server `copyutil` runs `sh -c`, wrappers
+  are `/bin/sh`); UID/GID 999, `/home/argocd`, `/app/config/...`,
+  `/etc/ssh/ssh_known_hosts` symlink, entrypoint `/usr/bin/tini --`. The same
+  image is intended for Argo CD Dex via the chart's `dex.image` override.
 - Verify every binary/plugin resolves shared libraries in the final image.
   Wolfi runtimes often lack `ldd`; use `LD_TRACE_LOADED_OBJECTS=1 <binary>` or
   test actually starting the project. Do not assume `ldd` is available.
@@ -449,8 +458,8 @@ When adding a new image/app:
 ## 9. Known Exceptions and Gotchas
 
 Intentional upstream-image exceptions are documented in
-`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack, Argo
-CD/Dex managed by upstream chart, k3s infrastructure). The `busybox` init
+`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack,
+upstream-managed Argo CD chart/config, k3s infrastructure). The `busybox` init
 container in postgres/mysql charts is a pinned tiny chown helper.
 
 Lessons learned from real incidents:

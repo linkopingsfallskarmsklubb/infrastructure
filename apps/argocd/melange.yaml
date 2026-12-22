@@ -1,0 +1,69 @@
+package:
+  name: argocd
+  version: 3.6.6
+  epoch: 0
+  description: Argo CD binaries and runtime assets from upstream image
+  copyright:
+    - license: Apache-2.0 AND MIT AND GPL-2.0-or-later
+
+vars:
+  upstream_image: quay.io/argoproj/argocd:v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      set -eux
+      mkdir -p /tmp/upstream \
+        "${{targets.destdir}}/usr/local/bin" \
+        "${{targets.destdir}}/usr/bin" \
+        "${{targets.destdir}}/etc" \
+        "${{targets.destdir}}/etc/ssh" \
+        "${{targets.destdir}}/app/config/ssh"
+      crane export "${{vars.upstream_image}}" - | tar -x -C /tmp/upstream \
+        usr/local/bin/argocd \
+        usr/local/bin/helm \
+        usr/local/bin/kustomize \
+        usr/local/bin/git-lfs \
+        usr/local/bin/entrypoint.sh \
+        usr/local/bin/gpg-wrapper.sh \
+        usr/local/bin/git-verify-wrapper.sh \
+        usr/bin/connect-proxy \
+        etc/gitconfig \
+        app/config/ssh/ssh_known_hosts
+      cp -a /tmp/upstream/usr/local/bin/argocd \
+        /tmp/upstream/usr/local/bin/helm \
+        /tmp/upstream/usr/local/bin/kustomize \
+        /tmp/upstream/usr/local/bin/git-lfs \
+        /tmp/upstream/usr/local/bin/entrypoint.sh \
+        /tmp/upstream/usr/local/bin/gpg-wrapper.sh \
+        /tmp/upstream/usr/local/bin/git-verify-wrapper.sh \
+        "${{targets.destdir}}/usr/local/bin/"
+      cp -a /tmp/upstream/usr/bin/connect-proxy "${{targets.destdir}}/usr/bin/connect-proxy"
+      cp -a /tmp/upstream/etc/gitconfig "${{targets.destdir}}/etc/gitconfig"
+      cp -a /tmp/upstream/app/config/ssh/ssh_known_hosts "${{targets.destdir}}/app/config/ssh/ssh_known_hosts"
+      ln -sf /app/config/ssh/ssh_known_hosts "${{targets.destdir}}/etc/ssh/ssh_known_hosts"
+      for component in application-controller applicationset-controller cmp-server commit-server dex k8s-auth notifications repo-server server; do
+        ln -sf /usr/local/bin/argocd "${{targets.destdir}}/usr/local/bin/argocd-${component}"
+      done
+      ln -sf /usr/local/bin/entrypoint.sh "${{targets.destdir}}/usr/local/bin/uid_entrypoint.sh"
+      chmod 0555 \
+        "${{targets.destdir}}/usr/local/bin/argocd" \
+        "${{targets.destdir}}/usr/local/bin/helm" \
+        "${{targets.destdir}}/usr/local/bin/kustomize" \
+        "${{targets.destdir}}/usr/local/bin/git-lfs" \
+        "${{targets.destdir}}/usr/local/bin/entrypoint.sh" \
+        "${{targets.destdir}}/usr/local/bin/gpg-wrapper.sh" \
+        "${{targets.destdir}}/usr/local/bin/git-verify-wrapper.sh" \
+        "${{targets.destdir}}/usr/bin/connect-proxy"
+      chmod 0444 "${{targets.destdir}}/etc/gitconfig"
+      chmod 0644 "${{targets.destdir}}/app/config/ssh/ssh_known_hosts"
+      rm -rf /tmp/upstream
