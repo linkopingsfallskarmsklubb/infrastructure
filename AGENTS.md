@@ -14,9 +14,9 @@ repository.
 
 | Path | Purpose |
 |---|---|
-| `apps/<name>/` | Build sources for images built in this repo: `melange.yaml` + `apko*.yaml` for apko/melange wrapper images, or `Dockerfile` + `.dockerignore` for Dockerfile images; `scripts/image-tests/run.sh`; `GitVersion.yml` for internal apps. |
+| `apps/<name>/` | Build sources for images built in this repo: `melange.yaml` + `apko*.yaml` for apko/melange images, or `Dockerfile` + `.dockerignore` for Dockerfile images; `scripts/image-tests/run.sh`; `GitVersion.yml` for internal apps. |
 | `.github/workflows/<app>.yml` | Per-app CI entrypoint: path-filtered triggers/callers for app workflows. apko/melange apps are thin callers of `.github/workflows/apko-images.yml`; Dockerfile apps keep full jobs. `infra-tag.yml` creates `infra/X.Y.Z` releases. |
-| `.github/workflows/apko-images.yml` | Reusable workflow (`workflow_call`) for apko/melange wrapper images: package build, image check, GAR publish, SBOM/provenance attestations and GitHub release. Holds shared `MELANGE_VERSION`/`APKO_IMAGE` pins. |
+| `.github/workflows/apko-images.yml` | Reusable workflow (`workflow_call`) for apko/melange images: package build, image check, GAR publish, SBOM/provenance attestations and GitHub release. Holds shared `MELANGE_VERSION`/`APKO_IMAGE` pins. |
 | `charts/<name>/` | Helm charts deployed by Argo CD. Runtime images are pinned by digest in `values.yaml` (and `toolsImage` for helpers). |
 | `clusters/development/` | Development environment; manifests track `HEAD` of `main`. |
 | `clusters/cloud/` | Cloud environment; `manifests/values.yaml` pins `revision: infra/X.Y.Z`. |
@@ -57,16 +57,19 @@ repository only pins the resulting GAR digests in the charts.
 
 | Image type | GitVersion | Image tag | GitHub release tag/name |
 |---|---|---|---|
-| Internal apps (`ellen`, `weather`, `skywinone`, `db-tools`) | `apps/<app>/GitVersion.yml` | app version (`0.5.11`, `4.9.2`, etc.) | `<app>/<version>` and `<app> <version>` |
-| Rebased wrapper images (`authelia`, `lldap`/`lldaptools`, `postgres`, `mysql`) | No GitVersion | upstream version (`4.39.28`, `v0.6.4`, `17.10-wolfi`, `8.0.46-wolfi`) | `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC) |
+| Internal apps (`ellen`, `weather`, `db-tools`) | `apps/<app>/GitVersion.yml` | app version (`0.5.11`, `4.9.2`, etc.) | `<app>/<version>` and `<app> <version>` |
+| `skywinone` | `apps/skywinone/GitVersion.yml` (tag prefix from previous tags) + melange `package.version` supplier | `<supplier>-<gitversion>` (`26.3.0-0.2.0`) | `skywinone/<combined>` and `skywinone <combined>` |
+| Rebased wrapper images (`authelia`, `external-secrets`, `lldap`/`lldaptools`, `postgres`, `mysql`) | No GitVersion | upstream version (`4.39.28`, `v3.0.0`, `v0.6.4`, `17.10-wolfi`, `8.0.46-wolfi`) | `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC) |
 | External repos (`insidan-api`, `insidan-web`, `adsb-state-events`) | Their own versioning | their release version | their own releases |
 
-Wrapper workflows derive the image tag and
+Per-app workflows derive the image tag and
 `org.opencontainers.image.version` annotation from the pinned
-`vars.upstream_image` line in `apps/<app>/melange.yaml` (apko/melange images) or
-from the Dockerfile `FROM` line (remaining Dockerfile images). Rebuilds of the
-same upstream version keep the same image tag and produce a new digest;
-Renovate updates the chart digest for that fixed tag.
+`vars.upstream_image` line in `apps/<app>/melange.yaml` (upstream wrapper
+images), GitVersion (`apps/<app>/GitVersion.yml`) for db-tools/skywinone, or the
+Dockerfile `FROM` line (remaining Dockerfile images). Skywinone combines the
+GitVersion tag with the supplier version from melange `package.version`.
+Rebuilds of the same upstream version keep the same image tag and produce a new
+digest; Renovate updates the chart digest for that fixed tag.
 
 **Never publish `:latest` for new images/workflows.** Digest-pinned charts are
 the supported deployment model. (`adsb-state-events` currently still publishes
@@ -75,10 +78,11 @@ a legacy `:latest` tag in its own workflow; that is a future cleanup item.)
 ## 3. How Images Are Packaged
 
 Choose the smallest runtime that correctly runs the application. The core
-principle is: use `apko` + `melange` for wrapper images (pinned upstream
-artifacts packaged as local APKs and assembled from Wolfi packages), use
-`scratch` for truly static first-party builds, and keep `Dockerfile` only for
-images not yet migrated or needing custom source builds. Never ship a full
+principle is: use `apko` + `melange` for application/database images (pinned
+upstream artifacts or release downloads packaged as local APKs and assembled
+from Wolfi packages), use `scratch` for truly static first-party builds, and
+keep `Dockerfile` only for Python runtime images (`ellen`, `weather`) or custom
+source builds. Never ship a full
 upstream OS image for an easily rebased service.
 
 ### Decision matrix
@@ -89,9 +93,9 @@ upstream OS image for an easily rebased service.
 | Upstream static/static-pie Go or Rust binary | `apko` + `melange`: extract pinned files with `crane export` into a local package, assemble minimal rootfs | `external-secrets`, `lldap`/`lldaptools` |
 | Dynamic/glibc upstream binary | `apko` + `melange`: Wolfi glibc/certs/tzdata packages + local package with upstream binary/assets | `authelia` |
 | Python (`uv`) app | Chainguard Python `latest-dev` builder + `latest` runtime (both Wolfi) | `ellen`, `weather` |
-| Java / Tomcat app | Dockerfile with Wolfi OpenJDK 21 headless runtime, pre-extract WAR | `skywinone` |
-| Database needing entrypoint/CLI | `apko` + `melange` (database packages + upstream entrypoint package), or Dockerfile while migrating | `postgres` (apko+melange), `mysql` (Dockerfile, stage 2) |
-| Shell/CLI helper for init/bootstrap Jobs | Separate minimal `apko` Wolfi image (do not add shells to shell-free runtime) | `lldaptools` for `lldap` |
+| Java / Tomcat app | `apko` + `melange`: OpenJDK 21 packages + local package built with pinned `fetch` downloads (Tomcat/WAR checksums), exploded WAR, shell-free runtime | `skywinone` |
+| Database needing entrypoint/CLI | `apko` + `melange`: Wolfi database packages + local package for upstream binaries/entrypoint | `postgres`, `mysql` |
+| Shell/CLI helper for init/bootstrap Jobs | Separate `apko` Wolfi image (do not add shells to shell-free runtime) | `lldaptools` for `lldap`, `db-tools` |
 | Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex/Redis, k3s infrastructure |
 
 ### `scratch` rules
@@ -136,8 +140,8 @@ upstream OS image for an easily rebased service.
 
 ### Rebasing upstream binaries (apko + melange)
 
-Pattern used for `authelia`, `external-secrets`, `lldap`/`lldaptools`, and
-`postgres`:
+Pattern used for `authelia`, `external-secrets`, `lldap`/`lldaptools`,
+`postgres`, `mysql`, and `db-tools`:
 
 ```yaml
 # apps/<app>/melange.yaml
@@ -180,9 +184,19 @@ entrypoint:
   `lldap-config`).
 - `postgres` packages only the pinned upstream `docker-entrypoint.sh`
   (`postgres-entrypoint`); the server/client binaries come from Wolfi
-  `postgresql-17*` packages. `mysql` still uses a Dockerfile in stage 1:
-  preserve its `/etc/my.cnf`, `/usr/share/mysql-8.0`, plugin dir and
-  entrypoint; future stage may move it to melange/apko.
+  `postgresql-17*` packages.
+- `mysql` packages the pinned upstream MySQL 8.0.46 binaries/plugins/share/
+  `my.cnf`/entrypoint (`mysql-upstream`), with the server binary at
+  `/usr/bin/mysqld` (melange usrmerge linter; `/usr/sbin/mysqld` resolves via
+  Wolfi's `/usr/sbin` symlink).
+- `db-tools` packages MySQL 8.0.46 client binaries/libs into `/opt/mysql`,
+  wrappers, and repo scripts into `/usr/src/scripts/`. Local melange builds
+  need `--source-dir "$PWD"` so repo files are visible; the workflow
+  `melange-build` action passes `source-dir` automatically.
+- `skywinone` uses melange `fetch` steps with pinned SHA-256/SHA-512 checksums
+  for Tomcat and the SkyWinOne WAR, then explodes the WAR and patches
+  `server.xml`; runtime apko includes OpenJDK 21 headless + `coreutils`
+  (needed for `/usr/bin/stat` in image tests).
 - Verify every binary/plugin resolves shared libraries in the final image.
   Wolfi runtimes often lack `ldd`; use `LD_TRACE_LOADED_OBJECTS=1 <binary>` or
   test actually starting the project. Do not assume `ldd` is available.
@@ -203,9 +217,10 @@ entrypoint:
   Python version in `.python-version`/`pyproject.toml`, copy the `.venv`, run
   `rm -f /app/.lock /app/.venv/.lock`, `chown -R root:root /app`, and
   `chmod -R a-w /app`. Runtime should have no shell.
-- **Java**: use Wolfi headless OpenJDK packages in the builder and copy the JRE
-  into `scratch`; pre-extract WARs when the framework (e.g. Micronaut) needs an
-  exploded directory. Verify checksums for downloadable artifacts.
+- **Java**: use Wolfi headless OpenJDK packages in the apko runtime and a
+  melange package that downloads pinned Tomcat/WAR artifacts with checksums;
+  pre-extract WARs when the framework (e.g. Micronaut) needs an exploded
+  directory.
 - **Helper images**: publish a separate helper image with the same tag
   workflow and pin both in chart values (`image` and `toolsImage`). For
   apko/melange apps use a second apko config (e.g. `apps/lldap/apko-tools.yaml`)
@@ -219,7 +234,8 @@ entrypoint:
 These apply to every image built here:
 
 1. **Pinned origins:** pin `vars.upstream_image` by tag + digest in
-   `apps/*/melange.yaml`, pin every remaining Dockerfile `FROM` by digest (and
+   `apps/*/melange.yaml` (or pinned HTTP artifact URLs + checksums for
+   `skywinone`), pin every remaining Dockerfile `FROM` by digest (and
    the syntax directive), and pin melange versions (`MELANGE_VERSION`) and the
    apko SDK image digest (`APKO_IMAGE`) in workflow `env`, tracked by Renovate.
    Official actions (`chainguard-dev/actions/melange-build`,
@@ -246,8 +262,8 @@ These apply to every image built here:
 8. **OCI metadata:** add `org.opencontainers.image.version` and
    `org.opencontainers.image.source` labels/annotations. For apko/melange
    images, `apko.yaml` sets source and the workflow adds version via
-   `--annotations`; Dockerfile wrapper images use the `UPSTREAM_VERSION` build
-   arg.
+   `--annotations`; Dockerfile images use build args for version metadata where
+   needed.
 9. **No `:latest`:** publish versioned tags only (see exceptions note above).
 
 ### Required image tests
@@ -269,10 +285,12 @@ Tests accept `CONTAINER_ENGINE` (`docker` in GitHub Actions, rootless `podman`
 locally) and must not require network access beyond the image itself.
 
 Workflow conventions:
-- apko/melange wrapper images use the reusable workflow
+- apko/melange images use the reusable workflow
   `.github/workflows/apko-images.yml`; per-app workflows are thin callers passing
-  `app`, `image`, `test_tag`, optional `tag_suffix`/tools inputs and the
-  `GCP_SA_KEY` secret. The reusable workflow holds the pinned
+  `app`, `image`, `test_tag`, optional `tag_suffix`/tools/version inputs
+  (`version_source: gitversion`, `supplier_version_var`, `gitversion_tag_prefix`)
+  and the `GCP_SA_KEY` secret. db-tools keeps a separate `lint` job before the
+  caller build job. The reusable workflow holds the pinned
   `MELANGE_VERSION`/`APKO_IMAGE` env and official action steps:
   `chainguard-dev/actions/melange-build` for the local signed APK repo,
   `chainguard-images/actions/apko-build` + docker load/tag + image tests for
@@ -334,7 +352,9 @@ Workflow conventions:
   upstream tag bumps are explicit too.
 - Dockerfile `FROM` digests (remaining Dockerfile images) and
   `apps/*/melange.yaml` `upstream_image` tag+digest pins (apko/melange images)
-  are pinned/tracked; `gittools/actions` and other GitHub Actions are grouped.
+  are pinned/tracked; `skywinone` Tomcat/WAR versions and checksums in
+  `apps/skywinone/melange.yaml` are updated manually; `gittools/actions` and
+  other GitHub Actions are grouped.
 - Postgres major updates are disabled until a manual dump/restore migration;
   MySQL major/minor updates are disabled (stays on 8.0.x).
 - App repositories (`insidan-api`, `insidan-web`, `adsb-state-events`) have
@@ -356,14 +376,14 @@ When adding a new image/app:
   podman build --platform linux/amd64 -t <app>:test apps/<app>
   bash apps/<app>/scripts/image-tests/run.sh <app>:test
   ```
-- For migrated apko/melange wrapper images, install/pin `apko`/`melange` (the
+- For apko/melange images, install/pin `apko`/`melange` (the
   CI action shows pinned releases/checksums), generate a local key, build the
   package, and use `apko publish --local` (with a Docker-compatible daemon) or
   `apko build` + `podman load` (RepoTags get a `-amd64` suffix):
   ```sh
   tmp=$(mktemp -d)
   melange keygen "$tmp/melange.rsa"
-  melange build apps/<app>/melange.yaml --arch amd64 \
+  melange build apps/<app>/melange.yaml --arch amd64 --source-dir "$PWD" \
     --signing-key "$tmp/melange.rsa" --out-dir "$tmp/packages"
   apko publish apps/<app>/apko.yaml <app>:test --local --sbom=false \
     --arch x86_64 --repository-append "$tmp/packages" \
@@ -419,6 +439,10 @@ Lessons learned from real incidents:
   symlinks and `/bin/sh` when building a shell-free image, and verify with the
   image test. In apko, simply do not include `busybox`/shell packages in
   shell-free images.
+- Melange usrmerge linter rejects `/usr/sbin` package paths (use `/usr/bin`,
+  e.g. `/usr/bin/mysqld`); repo-copy pipelines need `--source-dir "$PWD"` in
+  local builds (CI action supplies it). Use melange `fetch` with pinned
+  checksums for HTTP-downloaded artifacts to keep SBOM/provenance.
 - In BuildKit, `COPY --chmod=0444 src /new/dir/file` can apply restrictive
   modes to auto-created parent directories; stage directories in the builder
   with `install -d -m 0755` and copy the staged tree without `--chmod` when

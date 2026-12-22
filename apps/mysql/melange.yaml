@@ -1,0 +1,58 @@
+package:
+  name: mysql-upstream
+  version: 8.0.46
+  epoch: 0
+  description: MySQL 8.0.46 server and client binaries from upstream image
+  copyright:
+    - license: GPL-2.0-only
+
+vars:
+  upstream_image: docker.io/library/mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      set -eux
+      mkdir -p /tmp/upstream \
+        "${{targets.destdir}}/usr/bin" \
+        "${{targets.destdir}}/usr/lib" \
+        "${{targets.destdir}}/usr/share" \
+        "${{targets.destdir}}/etc" \
+        "${{targets.destdir}}/usr/local/bin"
+      crane export "${{vars.upstream_image}}" - | tar -x -C /tmp/upstream \
+        usr/sbin/mysqld \
+        usr/bin/mysql \
+        usr/bin/mysqladmin \
+        usr/bin/mysqldump \
+        usr/bin/mysql_tzinfo_to_sql \
+        usr/lib64/mysql \
+        usr/share/mysql-8.0 \
+        etc/my.cnf \
+        usr/local/bin/docker-entrypoint.sh
+      cp -a /tmp/upstream/usr/sbin/mysqld "${{targets.destdir}}/usr/bin/mysqld"
+      cp -a /tmp/upstream/usr/bin/mysql \
+        /tmp/upstream/usr/bin/mysqladmin \
+        /tmp/upstream/usr/bin/mysqldump \
+        /tmp/upstream/usr/bin/mysql_tzinfo_to_sql \
+        "${{targets.destdir}}/usr/bin/"
+      cp -a /tmp/upstream/usr/lib64/mysql "${{targets.destdir}}/usr/lib/mysql"
+      cp -a /tmp/upstream/usr/share/mysql-8.0 "${{targets.destdir}}/usr/share/mysql-8.0"
+      cp -a /tmp/upstream/etc/my.cnf "${{targets.destdir}}/etc/my.cnf"
+      cp -a /tmp/upstream/usr/local/bin/docker-entrypoint.sh "${{targets.destdir}}/usr/local/bin/docker-entrypoint.sh"
+      chmod 0555 \
+        "${{targets.destdir}}/usr/bin/mysqld" \
+        "${{targets.destdir}}/usr/bin/mysql" \
+        "${{targets.destdir}}/usr/bin/mysqladmin" \
+        "${{targets.destdir}}/usr/bin/mysqldump" \
+        "${{targets.destdir}}/usr/bin/mysql_tzinfo_to_sql" \
+        "${{targets.destdir}}/usr/local/bin/docker-entrypoint.sh"
+      rm -rf /tmp/upstream

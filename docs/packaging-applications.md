@@ -8,8 +8,8 @@ conventions and intentional exceptions, see
 The hardening approach is built around these shared patterns: minimal Wolfi
 rootfs or static-only runtime, immutable app files, numeric non-root users,
 no shells or package managers in runtimes unless required, pinned upstream
-origins, and dedicated image tests. Wrapper images use `apko` + `melange`;
-other images still use multi-stage Dockerfiles.
+origins, and dedicated image tests. Migrated images use `apko` + `melange`;
+Python apps and images in separate repositories still use Dockerfiles.
 
 ## 1. Choose the Runtime
 
@@ -18,11 +18,11 @@ Is the deliverable a static binary (Rust musl/rustls, Go CGO_ENABLED=0, static-p
   ├─ yes → minimal apko image (or FROM scratch Dockerfile)
   └─ no
       ├─ Python (uv) app?        → Chainguard Python dev builder + Python runtime (Wolfi)
-      ├─ Java/Tomcat app?        → Wolfi OpenJDK + Tomcat, preferably exploded WAR
+      ├─ Java/Tomcat app?        → apko + melange (OpenJDK packages + pinned WAR/Tomcat fetch)
       ├─ Upstream static binary? → apko + melange (package upstream artifact from pinned image)
       ├─ Upstream dynamic/glibc? → apko + melange (Wolfi glibc packages + upstream artifact)
-      ├─ Database needing entrypoint/CLI? → apko + melange (Wolfi DB packages + upstream entrypoint) or Dockerfile while migrating
-      ├─ Chart needs shell/CLI helper? → separate apko/Wolfi helper image (e.g. lldaptools)
+      ├─ Database needing entrypoint/CLI? → apko + melange (Wolfi DB packages + upstream artifacts)
+      ├─ Chart needs shell/CLI helper? → separate apko/Wolfi helper image (e.g. lldaptools, db-tools)
       └─ Hardware/platform image? → keep upstream digest-pinned, document exception
 ```
 
@@ -32,7 +32,7 @@ Key trade-offs:
 |---|---|---|
 | `apko` minimal rootfs | Wrapper images and rootfs assembly from Wolfi packages; no shell package/cache boilerplate | You need to build application source code (use a Dockerfile build stage or melange build) |
 | Dockerfile `scratch` | Fully static first-party binary and minimal file tree; build steps in Dockerfile | Binary is dynamically linked, needs shell/tools, timezone database, or native TLS/OpenSSL |
-| Dockerfile Wolfi rootfs from `cgr.dev/chainguard/wolfi-base` | Remaining source/rebased images not yet moved to apko/melange (mysql, db-tools, skywinone) | Migrated wrapper images or simple package/account/path setups |
+| Dockerfile Wolfi rootfs from `cgr.dev/chainguard/wolfi-base` | Legacy Dockerfile images that still need a full Wolfi rootfs in their own repo | Migrated apko/melange images or simple package/account/path setups |
 | Chainguard Python runtime | Python + `uv` apps | Non-Python workloads |
 | Upstream image directly | Hardware/platform operator not practical to rebase | First-party app or easily rebased service |
 
@@ -41,13 +41,14 @@ glibc and avoids musl ABI surprises. Do not use `:latest` as a deployed tag.
 
 ## 2. Standard App Layout
 
-For an apko/melange wrapper image:
+For an apko/melange image:
 
 ```text
 apps/<app>/
 ├── melange.yaml                # pinned upstream artifact package (+ subpackages)
 ├── apko.yaml                   # runtime image config
 ├── apko-tools.yaml             # optional helper image config (lldap)
+├── GitVersion.yml              # internal apps only (db-tools, skywinone)
 └── scripts/image-tests/run.sh
 .github/workflows/<app>.yml   # thin caller: triggers + with/secrets
 .github/workflows/apko-images.yml  # shared reusable workflow
@@ -62,7 +63,7 @@ For an image still built with Docker:
 apps/<app>/
 ├── Dockerfile
 ├── .dockerignore
-├── GitVersion.yml              # internal apps only; omitted for wrapper images
+├── GitVersion.yml              # internal apps only (ellen, weather)
 └── scripts/image-tests/run.sh
 ```
 
@@ -177,23 +178,29 @@ CMD ["/app/.venv/bin/python", "-m", "app.main"]
 
 ### 4.3 Java / Tomcat (exploded WAR)
 
-Used by `skywinone`.
+Used by `skywinone` (apko + melange).
 
-- Builder: `cgr.dev/chainguard/wolfi-base` with OpenJDK 21 headless packages
-  and `curl`, `unzip`, `gzip`, `coreutils`, `tzdata`, `ca-certificates-bundle`.
-- Download and verify checksums (WAR SHA-256, Tomcat tarball SHA-512).
-- Remove default Tomcat webapps/logs/work/temp; extract the WAR into
-  `/opt/tomcat/webapps/skywinone/` (Micronaut requires an exploded directory),
-  disable `unpackWARs` in `server.xml`, make `/opt/tomcat` immutable and
-  logs/temp/work writable by app UID.
-- Remove busybox/curl/gzip/unzip and apk metadata; run `FROM scratch` with
-  `USER 10001:10001` and direct `java` entrypoint. Verify Java 21 and the
-  exploded `WEB-INF` directory in the image test.
+- `melange.yaml` uses built-in `fetch` steps with pinned checksums
+  (`vars.tomcat_version`, `tomcat_sha512`, `skywinone_sha256`; supplier version
+  is `package.version`), downloads Tomcat 10.1.63 and the SkyWinOne WAR, then:
+  - extracts Tomcat into `/opt/tomcat`, removes default
+    webapps/logs/work/temp;
+  - explodes the WAR into `/opt/tomcat/webapps/skywinone/` (Micronaut requires
+    an exploded directory) and patches `server.xml` to `unpackWARs="false"`;
+  - creates `conf/Catalina/localhost`, logs/temp/work and `/var/log/skywin`;
+    makes `/opt/tomcat` root-owned/readable/non-writable.
+- `apko.yaml` packages `openjdk-21-default-jvm-headless`,
+  `openjdk-21-jre-headless`, `coreutils` (needed for `/usr/bin/stat` in image
+  tests), `ca-certificates-bundle`, `tzdata`, and local `skywinone`; UID/GID
+  `10001`, paths for logs/temp/work and `/var/log/skywin`, full direct `java`
+  entrypoint (no shell), workdir `/opt/tomcat`.
+- Image test checks UID 10001, no `/bin/sh`, OpenJDK 21, exploded
+  `WEB-INF` directory and Tomcat bootstrap.
 
-### 4.4 Upstream wrapper images with apko + melange
+### 4.4 Upstream wrapper, database and helper images with apko + melange
 
-Used by `external-secrets`, `authelia`, `lldap`/`lldaptools`, and `postgres`.
-These images no longer use Dockerfiles.
+Used by `external-secrets`, `authelia`, `lldap`/`lldaptools`, `postgres`,
+`mysql`, and `db-tools`. These images no longer use Dockerfiles.
 
 Each app has:
 
@@ -245,6 +252,15 @@ pipeline:
 - For `postgres`, only `usr/local/bin/docker-entrypoint.sh` is packaged
   (`postgres-entrypoint`); server/client binaries come from Wolfi
   `postgresql-17*` packages.
+- For `mysql`, `mysql-upstream` packages the pinned MySQL 8.0.46 binaries,
+  plugins, `/usr/share/mysql-8.0`, `/etc/my.cnf`, and `docker-entrypoint.sh`.
+  Melange's usrmerge linter requires the server binary at `/usr/bin/mysqld`
+  (Wolfi's `/usr/sbin` resolves to `bin`, so `/usr/sbin/mysqld` still works).
+- For `db-tools`, the local package extracts the pinned MySQL 8.0.46 client
+  binaries/libs into `/opt/mysql`, creates the LD_LIBRARY_PATH wrappers, and
+  copies `apps/db-tools/scripts/` into `/usr/src/scripts/`. Melange needs
+  `--source-dir "$PWD"` locally (the `melange-build` action passes
+  `source-dir` automatically) so repo scripts are available to the pipeline.
 
 `apko.yaml` replaces base-image assembly, `apk add`, `passwd`/`group`, and
 filesystem setup with declarative config:
@@ -328,41 +344,39 @@ entrypoint:
     entrypoint `/usr/local/bin/docker-entrypoint.sh`, `cmd: postgres`.
     Test fresh initdb on read-only rootfs and starting data initialized by the
     previous image before rollout.
+  - `mysql`: `mysql-upstream` package from pinned `docker.io/library/mysql:8.0.46`
+    image; Wolfi MySQL runtime library packages (same list as before); UID/GID
+    999; paths `/var/lib/mysql` (`0755`), `/var/lib/mysql-files` (`0750`),
+    `/var/run/mysqld` (`0755`), `/var/log/mysqld.log` (`0640`), initdb/conf
+    dirs, `/tmp`, `/etc/localtime`; env `MYSQL_MAJOR`, `MYSQL_VERSION`,
+    HOME/PATH/SSL/TZ; entrypoint `/usr/local/bin/docker-entrypoint.sh`,
+    `cmd: mysqld`. Test fresh init + query on read-only rootfs.
+  - `db-tools`: `db-tools` package + Wolfi `google-cloud-sdk`,
+    `postgresql-17-client`, bash/coreutils/tools; UID/GID 10001, `/work`,
+    `/tmp`; `cmd: /bin/bash`; verify gcloud/gsutil, MySQL 8 clients, Postgres 17
+    clients and scripts.
 
-### 4.5 Rebased database binary image (`mysql`, Dockerfile)
+### 4.5 Database version and compatibility notes
 
-Keep the existing major/minor version and on-disk format; only replace the OS
-runtime. MySQL is still a Dockerfile build; migration to apko/melange is a
-follow-up stage.
-
-- `FROM docker.io/library/mysql:8.0.46@sha256:... AS upstream`.
-- Wolfi builder installs the runtime libraries required by `mysqld`, clients,
-  plugins and private libs: `bash`, `bash-binsh`, `coreutils`, `findutils`,
-  `gawk`, `grep`, `sed`, `gzip`, `bzip2`, `xz`, `zstd`, `libaio`, `libgcc`,
-  `libssl3`, `libstdc++`, `ncurses`, `openssl`, `tzdata`, `krb5-libs`,
-  `cyrus-sasl-mit-libs`, `libselinux`, `libudev`, `libtirpc`,
-  `libpcre2-8-0`, `libcom_err`, `keyutils-libs`, `libxcrypt2`, and other
-  dependencies verified via loader.
-- Copy `/usr/sbin/mysqld`, `/usr/bin/{mysql,mysqladmin,mysqldump,mysql_tzinfo_to_sql}`,
-  `/usr/lib64/mysql` (plugins/private libs) to `/usr/lib/mysql`, `/usr/share/mysql-8.0`,
-  `/etc/my.cnf`, and upstream `docker-entrypoint.sh`.
-- Create `mysql` UID/GID `999`, data/run/mysql-files/log directories,
-  `/var/lib/mysql-files` (`0750`), `/etc/mysql/conf.d`; final `USER 999:999`.
-- Test real entrypoint fresh init and queries on read-only rootfs; test starting
-  a data directory initialized by the official MySQL 8.0.46 image.
+- Keep MySQL on `8.0.46` and PostgreSQL on `17.10`; no on-disk format changes.
 - Verify every binary and plugin resolves libraries using
   `LD_TRACE_LOADED_OBJECTS=1` (not `ldd`, which is absent in Wolfi runtime).
+- Test fresh entrypoint init on read-only rootfs plus existing data
+  compatibility before rollout where possible.
 - MySQL 8.0 is EOL upstream; a MySQL 9.x upgrade is a separate migration
   project. PostgreSQL 17 → 19 is similarly deferred.
 
 ## 5. Workflow Pattern
 
-**apko/melange wrapper images** use a shared reusable workflow
+**apko/melange images** use a shared reusable workflow
 `.github/workflows/apko-images.yml` (`on: workflow_call`). Per-app workflows
-(`authelia.yml`, `external-secrets.yml`, `lldap.yml`, `postgres.yml`) are thin
-callers with path-filtered triggers, concurrency, job permissions and the
-`with` inputs (`app`, `image`, `test_tag`, optional `tag_suffix`/tools inputs);
-they pass `GCP_SA_KEY` explicitly.
+(`authelia.yml`, `external-secrets.yml`, `lldap.yml`, `postgres.yml`,
+`mysql.yml`, `db-tools.yml`, `skywinone.yml`) are thin callers with
+path-filtered triggers, concurrency, job permissions and the `with` inputs
+(`app`, `image`, `test_tag`, optional `tag_suffix`, tools inputs, and version
+inputs `version_source`, `supplier_version_var`, `gitversion_tag_prefix`); they
+pass `GCP_SA_KEY` explicitly. The db-tools caller keeps its separate `lint` job
+(ShellCheck + `bash -n`) before the reusable build job.
 
 The reusable workflow holds the shared `MELANGE_VERSION` and `APKO_IMAGE` env
 pins (Renovate tracks them once) and the common job logic:
@@ -375,10 +389,14 @@ pins (Renovate tracks them once) and the common job logic:
   LLDAP sets `tools_image`/`tools_apko_config`/`tools_test_tag` to build/load
   the helper image too. Local APK repo and signing key live in the workspace
   because the apko actions run in containers that mount the workspace.
-- `build-and-release` (not PRs): extracts the upstream tag from
-  `vars.upstream_image` in `apps/<app>/melange.yaml` (postgres passes
-  `tag_suffix: wolfi` to map `17.10-alpine3.22` → `17.10-wolfi`), rebuilds the
-  package, authenticates to GCP with `GCP_SA_KEY`, gets a GAR access token
+- `build-and-release` (not PRs): determines the image tag — from
+  `vars.upstream_image` in `apps/<app>/melange.yaml` for upstream wrapper images
+  (postgres passes `tag_suffix: wolfi` to map `17.10-alpine3.22` →
+  `17.10-wolfi`; mysql maps `8.0.46` → `8.0.46-wolfi`), or from GitVersion for
+  `db-tools`/`skywinone` (`skywinone` prefixes the supplier version from
+  `package.version` in `melange.yaml` and computes its GitVersion tag prefix
+  from previous release tags) — rebuilds the package, authenticates to GCP with
+  `GCP_SA_KEY`, gets a GAR access token
   (`oauth2accesstoken`), logs in to Docker for attestations, and uses
   `chainguard-images/actions/apko-publish` with `generic-user`/`generic-pass`
   GAR credentials, `--arch x86_64`, version annotation, `sbom-path`, and
@@ -386,22 +404,26 @@ pins (Renovate tracks them once) and the common job logic:
   workflow artifacts, attests provenance and SBOM to the published image(s)
   with `actions/attest-build-provenance` / `actions/attest`, then creates the
   GitHub release.
-- Wrapper workflows do not use GitVersion. Release tags/names use
+- Upstream wrapper workflows (`authelia`, `external-secrets`, `lldap`,
+  `postgres`, `mysql`) do not use GitVersion. Release tags/names use
   `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
   `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC), e.g.
   `authelia/4.39.28-20261218144100`; container image tags remain the upstream
   versions.
+- GitVersion apps (`db-tools`, `skywinone`) run GitVersion from
+  `apps/<app>/GitVersion.yml`; releases use `<app>/<image-tag>` and
+  `<app> <image-tag>`.
 
-**Dockerfile images** (`ellen`, `weather`, `skywinone`, `mysql`, `db-tools`)
-keep per-app workflows with full jobs:
+**Dockerfile images** (`ellen`, `weather`) keep per-app workflows with full
+jobs:
 - `image-check` uses Buildx (`load: true`, `push: false`) and runs the image
   tests.
 - `build-and-release` authenticates to GCP, configures Docker for GAR,
   builds/pushes with `platforms: linux/amd64`, `sbom: true`,
   `provenance: true`, then creates the GitHub release.
-- Internal apps run GitVersion (`gittools/actions@v5.0.0`, `versionSpec:
-  "7.0.x"`, `configFilePath: apps/<app>/GitVersion.yml`); wrapper Dockerfile
-  apps extract the upstream version from their `FROM` line.
+- Internal Dockerfile apps (`ellen`, `weather`) run GitVersion
+  (`gittools/actions@v5.0.0`, `versionSpec: "7.0.x"`,
+  `configFilePath: apps/<app>/GitVersion.yml`).
 - Never push `:latest`; pin chart values by digest.
 
 ## 6. Wiring into Helm Charts
@@ -473,11 +495,11 @@ helm template authelia charts/authelia
 Before opening a PR:
 
 ```sh
-# apko + melange wrapper images (local loop with rootless podman)
+# apko + melange images (local loop with rootless podman)
 tmp=$(mktemp -d)
 melange keygen "$tmp/melange.rsa"
 melange build apps/authelia/melange.yaml --arch amd64 \
-  --signing-key "$tmp/melange.rsa" --out-dir "$tmp/packages"
+  --source-dir "$PWD" --signing-key "$tmp/melange.rsa" --out-dir "$tmp/packages"
 
 # Option A: load into a running Docker-compatible daemon (matches CI/GitHub Docker)
 apko publish apps/authelia/apko.yaml authelia:test --local --sbom=false \
@@ -487,7 +509,7 @@ apko publish apps/authelia/apko.yaml authelia:test --local --sbom=false \
 # Option B: with rootless podman, build an archive, load it, and note apko adds
 # the architecture suffix to RepoTags (e.g. authelia:test-amd64)
 apko build apps/authelia/apko.yaml authelia:test "$tmp/authelia.tar" \
-  --arch x86_64 --repository-append "$tmp/packages" \
+  --arch x86_64 --sbom=false --repository-append "$tmp/packages" \
   --keyring-append "$tmp/melange.rsa.pub"
 podman load -i "$tmp/authelia.tar"
 CONTAINER_ENGINE=podman bash apps/authelia/scripts/image-tests/run.sh authelia:test-amd64
@@ -536,6 +558,12 @@ Additional checks:
   the `apk` binary, not `/etc/apk`. apko has no `EXPOSE` directive.
 - **apko paths through `/var/run`:** Wolfi symlinks `/var/run -> ../run`;
   path mutations like `/var/run/postgresql` resolve under `/run/postgresql`.
+- **Melange usrmerge and local files:** Melange's usrmerge linter requires
+  `/usr/bin/mysqld` rather than `/usr/sbin/mysqld` (Wolfi's `/usr/sbin`
+  resolves to `bin`). Pipelines that copy repo files (e.g. `db-tools` scripts)
+  need `--source-dir "$PWD"` for local melange builds; the workflow action
+  passes it automatically. Use built-in `fetch` with pinned checksums for
+  HTTP-downloaded artifacts (Tomcat/WAR) so they appear in the package SBOM.
 - **Parent directory permissions with BuildKit:** `COPY --chmod=0444` can
   restrict auto-created parent dirs; stage with `install -d -m 0755` in the
   builder and copy without `--chmod` when needed.

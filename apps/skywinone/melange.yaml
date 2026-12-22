@@ -1,0 +1,64 @@
+package:
+  name: skywinone
+  # Supplier version; image tag is <version>-<GitVersion>.
+  version: 26.3.0
+  epoch: 0
+  description: SkyWin One Tomcat application
+  copyright:
+    - license: Not-Applicable
+
+vars:
+  tomcat_version: 10.1.63
+  tomcat_sha512: 389f995f6b4abd81a5862b11ab3f239dcd22a158cd62ef97020aed6b1d6780a286f451a75db955d75495185217151373234970ddaf0de91ab3ed29cb0ded3ec3
+  skywinone_sha256: 4e69cff8f8f1a16f2c30d2036b8e0d11704f320a6baeaf8f7c964084c439c1dd
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - unzip
+      - wget
+
+pipeline:
+  - uses: fetch
+    with:
+      uri: https://archive.apache.org/dist/tomcat/tomcat-10/v${{vars.tomcat_version}}/bin/apache-tomcat-${{vars.tomcat_version}}.tar.gz
+      expected-sha512: ${{vars.tomcat_sha512}}
+      extract: false
+  - uses: fetch
+    with:
+      uri: https://www.skywinner.se/skywin/_files/skywinone/${{package.version}}/skywinone.war
+      expected-sha256: ${{vars.skywinone_sha256}}
+      extract: false
+  - runs: |
+      set -eux
+      tomcat_tgz="apache-tomcat-${{vars.tomcat_version}}.tar.gz"
+      mkdir -p "${{targets.destdir}}/opt/tomcat" "${{targets.destdir}}/var/log/skywin"
+      tar -xzf "$tomcat_tgz" --strip-components=1 -C "${{targets.destdir}}/opt/tomcat"
+      rm -rf \
+        "${{targets.destdir}}/opt/tomcat/webapps/"* \
+        "${{targets.destdir}}/opt/tomcat/logs/"* \
+        "${{targets.destdir}}/opt/tomcat/work/"* \
+        "${{targets.destdir}}/opt/tomcat/temp/"*
+      mkdir -p "${{targets.destdir}}/opt/tomcat/webapps/skywinone"
+      unzip -q skywinone.war -d "${{targets.destdir}}/opt/tomcat/webapps/skywinone"
+      sed -i 's/unpackWARs="true"/unpackWARs="false"/' "${{targets.destdir}}/opt/tomcat/conf/server.xml"
+      grep -q 'unpackWARs="false"' "${{targets.destdir}}/opt/tomcat/conf/server.xml"
+      mkdir -p \
+        "${{targets.destdir}}/opt/tomcat/conf/Catalina/localhost" \
+        "${{targets.destdir}}/opt/tomcat/logs" \
+        "${{targets.destdir}}/opt/tomcat/temp" \
+        "${{targets.destdir}}/opt/tomcat/work" \
+        "${{targets.destdir}}/var/log/skywin"
+      chmod -R a+rX "${{targets.destdir}}/opt/tomcat" "${{targets.destdir}}/var/log/skywin"
+      chmod -R a-w "${{targets.destdir}}/opt/tomcat"
+      chmod 0755 \
+        "${{targets.destdir}}/opt/tomcat/logs" \
+        "${{targets.destdir}}/opt/tomcat/temp" \
+        "${{targets.destdir}}/opt/tomcat/work" \
+        "${{targets.destdir}}/var/log/skywin"
+      rm -f "$tomcat_tgz" skywinone.war

@@ -1,0 +1,61 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - bash
+    - bash-binsh
+    - ca-certificates-bundle
+    - coreutils
+    - db-tools
+    - findutils
+    - google-cloud-sdk
+    - grep
+    - libgcc
+    - libssl3
+    - libstdc++
+    - postgresql-17-client
+    - procps
+    - sed
+    - tzdata
+    - zlib
+
+accounts:
+  groups:
+    - groupname: appuser
+      gid: 10001
+  users:
+    - username: appuser
+      uid: 10001
+      gid: 10001
+      shell: /bin/bash
+      homedir: /tmp
+  run-as: "10001:10001"
+
+archs:
+  - x86_64
+
+environment:
+  HOME: /tmp
+  CLOUDSDK_CONFIG: /tmp/gcloud
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+paths:
+  - path: /work
+    type: directory
+    uid: 10001
+    gid: 10001
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /work
+
+cmd: /bin/bash

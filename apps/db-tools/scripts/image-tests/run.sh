@@ -19,6 +19,10 @@ $ENGINE run --rm --read-only --tmpfs /tmp --tmpfs /work --entrypoint /bin/bash "
   for bin in gcloud gsutil mysql mysqldump psql pg_dump; do
     command -v "$bin" >/dev/null
   done
+  test -e /opt/mysql/lib/libncurses.so.6
+  test -e /opt/mysql/lib/libtinfo.so.6
+  test -f /usr/src/scripts/lib_mysql.sh
+  test -f /usr/src/scripts/lib_pgsql.sh
   mysql --version | grep -q "Ver 8\.0"
   mysqldump --version | grep -q "Ver 8\.0"
   psql --version | grep -q " 17\."

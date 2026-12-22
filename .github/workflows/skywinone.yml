@@ -5,11 +5,13 @@ on:
     branches: ["main"]
     paths:
       - "apps/skywinone/**"
+      - ".github/workflows/apko-images.yml"
       - ".github/workflows/skywinone.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "apps/skywinone/**"
+      - ".github/workflows/apko-images.yml"
       - ".github/workflows/skywinone.yml"
   workflow_dispatch:
 
@@ -18,117 +20,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    name: Build and Test Image
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build image
-        uses: docker/build-push-action@v7
-        with:
-          context: apps/skywinone
-          load: true
-          push: false
-          tags: skywinone:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Verify hardened image
-        run: bash apps/skywinone/scripts/image-tests/run.sh skywinone:test
-
-  build-and-release:
-    name: Build, Push, and Release
-    needs: test
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+  build:
     permissions:
       contents: write
       packages: write
       id-token: write
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v5.0.0
-        with:
-          versionSpec: "7.0.x"
-
-      - name: Determine Tag Prefix
-        id: prefix
-        run: |
-          # Get all tags starting with skywinone/ and filter for those that look like our 0.x.y internal versions
-          # This skips "poisoned" tags like 26.0.0-26.0.0
-          LAST_TAG=$(git tag -l "skywinone/*" --sort=-v:refname | grep -E "skywinone/.*-0\.[0-9]+\.[0-9]+" | head -n 1)
-
-          if [ -z "$LAST_TAG" ]; then
-            # If no good tag found, fall back to the absolute latest tag if any
-            LAST_TAG=$(git tag -l "skywinone/*" --sort=-v:refname | head -n 1)
-          fi
-
-          if [ -z "$LAST_TAG" ]; then
-            echo "prefix=skywinone/0.0.0-" >> $GITHUB_OUTPUT
-          else
-            # Extract the supplier version
-            LAST_SUPPLIER=$(echo "$LAST_TAG" | cut -d'/' -f2 | cut -d'-' -f1)
-            echo "prefix=skywinone/${LAST_SUPPLIER}-" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Determine Version
-        id: gitversion
-        uses: gittools/actions/gitversion/execute@v5.0.0
-        with:
-          configFilePath: apps/skywinone/GitVersion.yml
-          additionalArguments: "--override-config calculation.tag-prefix=${{ steps.prefix.outputs.prefix }}"
-
-      - name: Extract SkywinOne Version
-        id: extract_version
-        run: |
-          VERSION=$(grep 'ARG SKYWINONE_VERSION=' apps/skywinone/Dockerfile | cut -d'=' -f2)
-          INTERNAL_VERSION=${{ steps.gitversion.outputs.majorMinorPatch }}
-          echo "SKYWINONE_VERSION=$VERSION" >> $GITHUB_OUTPUT
-          echo "INTERNAL_VERSION=$INTERNAL_VERSION" >> $GITHUB_OUTPUT
-          echo "COMBINED_VERSION=$VERSION-$INTERNAL_VERSION" >> $GITHUB_OUTPUT
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v3
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Configure Docker to use Google Artifact Registry
-        run: gcloud auth configure-docker europe-west1-docker.pkg.dev
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build and Push Docker Image
-        uses: docker/build-push-action@v7
-        with:
-          context: apps/skywinone
-          platforms: linux/amd64
-          push: true
-          sbom: true
-          provenance: true
-          tags: |
-            europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/skywinone:${{ steps.extract_version.outputs.COMBINED_VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: skywinone/${{ steps.extract_version.outputs.COMBINED_VERSION }}
-          name: skywinone ${{ steps.extract_version.outputs.COMBINED_VERSION }}
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      attestations: write
+    uses: ./.github/workflows/apko-images.yml
+    with:
+      app: skywinone
+      image: skywinone
+      test_tag: skywinone:test
+      version_source: gitversion
+      supplier_version_var: version
+      gitversion_tag_prefix: true
+    secrets:
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
