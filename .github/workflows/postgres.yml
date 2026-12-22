@@ -5,11 +5,13 @@ on:
     branches: ["main"]
     paths:
       - "apps/postgres/**"
+      - ".github/actions/setup-apko-melange/**"
       - ".github/workflows/postgres.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "apps/postgres/**"
+      - ".github/actions/setup-apko-melange/**"
       - ".github/workflows/postgres.yml"
   workflow_dispatch:
 
@@ -25,18 +27,27 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - name: Setup apko and melange
+        uses: ./.github/actions/setup-apko-melange
+
+      - name: Build local APK package
+        run: |
+          set -euo pipefail
+          melange keygen "$RUNNER_TEMP/melange.rsa"
+          melange build apps/postgres/melange.yaml \
+            --arch amd64 \
+            --signing-key "$RUNNER_TEMP/melange.rsa" \
+            --out-dir "$RUNNER_TEMP/packages"
 
       - name: Build image
-        uses: docker/build-push-action@v7
-        with:
-          context: apps/postgres
-          load: true
-          push: false
-          tags: postgres-wolfi:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        run: |
+          set -euo pipefail
+          apko publish apps/postgres/apko.yaml postgres-wolfi:test \
+            --local \
+            --sbom=false \
+            --arch x86_64 \
+            --repository-append "$RUNNER_TEMP/packages" \
+            --keyring-append "$RUNNER_TEMP/melange.rsa.pub"
 
       - name: Verify hardened image
         run: bash apps/postgres/scripts/image-tests/run.sh postgres-wolfi:test
@@ -50,6 +61,7 @@ jobs:
       contents: write
       packages: write
       id-token: write
+      attestations: write
 
     steps:
       - name: Checkout code
@@ -57,15 +69,28 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup apko and melange
+        uses: ./.github/actions/setup-apko-melange
+
       - name: Extract Upstream Version
         id: upstream
         run: |
           set -euo pipefail
-          base=$(grep -m1 '^FROM docker.io/library/postgres:' apps/postgres/Dockerfile | sed -E 's#^FROM [^:]+:([^@[:space:]]+).*#\1#')
+          image_ref=$(sed -n 's/^  upstream_image: //p' apps/postgres/melange.yaml)
+          base=$(printf '%s\n' "$image_ref" | sed -E 's#.*/([^/:]+):([^@[:space:]]+)@sha256:.*#\2#')
           tag="${base%%-*}-wolfi"
           test -n "$base"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "timestamp=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_OUTPUT"
+
+      - name: Build local APK package
+        run: |
+          set -euo pipefail
+          melange keygen "$RUNNER_TEMP/melange.rsa"
+          melange build apps/postgres/melange.yaml \
+            --arch amd64 \
+            --signing-key "$RUNNER_TEMP/melange.rsa" \
+            --out-dir "$RUNNER_TEMP/packages"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -76,25 +101,47 @@ jobs:
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Configure Docker to use Google Artifact Registry
-        run: gcloud auth configure-docker europe-west1-docker.pkg.dev
+        run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - name: Build and Push Image
+        id: publish
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sbom"
+          image="europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/postgres:${{ steps.upstream.outputs.tag }}"
+          apko publish apps/postgres/apko.yaml "$image" \
+            --arch x86_64 \
+            --repository-append "$RUNNER_TEMP/packages" \
+            --keyring-append "$RUNNER_TEMP/melange.rsa.pub" \
+            --annotations "org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}" \
+            --sbom-path "$RUNNER_TEMP/sbom" \
+            --image-refs "$RUNNER_TEMP/image-refs.txt"
+          digest_line=$(tail -n 1 "$RUNNER_TEMP/image-refs.txt")
+          echo "digest=${digest_line##*@}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and Push Docker Image
-        uses: docker/build-push-action@v7
+      - name: Upload SBOMs
+        uses: actions/upload-artifact@v7.0.2
         with:
-          context: apps/postgres
-          platforms: linux/amd64
-          push: true
-          sbom: true
-          provenance: true
-          tags: |
-            europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/postgres:${{ steps.upstream.outputs.tag }}
-          build-args: |
-            UPSTREAM_VERSION=${{ steps.upstream.outputs.tag }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          name: postgres-sbom
+          path: ${{ runner.temp }}/sbom/*.spdx.json
+          if-no-files-found: error
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/postgres
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest SBOM
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/postgres
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom/sbom-index.spdx.json
+          push-to-registry: true
+          create-storage-record: false
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

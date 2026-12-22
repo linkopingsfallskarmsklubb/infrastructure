@@ -1,0 +1,35 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - ca-certificates-bundle
+    - external-secrets
+    - tzdata
+
+accounts:
+  run-as: "1000:1000"
+
+archs:
+  - x86_64
+
+environment:
+  HOME: /tmp
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  SSL_CERT_DIR: /etc/ssl/certs
+  TZ: UTC
+
+paths:
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+entrypoint:
+  command: /usr/bin/external-secrets

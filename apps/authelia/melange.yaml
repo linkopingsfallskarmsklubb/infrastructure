@@ -1,0 +1,26 @@
+package:
+  name: authelia
+  version: 4.39.28
+  epoch: 0
+  description: Authelia authentication and authorization server
+  copyright:
+    - license: Apache-2.0
+
+vars:
+  upstream_image: ghcr.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      mkdir -p "${{targets.destdir}}/app"
+      crane export "${{vars.upstream_image}}" - | tar -x -C "${{targets.destdir}}" app/authelia app/LICENSE
+      chmod 0555 "${{targets.destdir}}/app/authelia"

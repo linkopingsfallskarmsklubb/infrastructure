@@ -41,6 +41,16 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Apko/melange upstream image tag@digest pins",
+      "managerFilePatterns": ["/^apps\\/[^/]+\\/melange\\.yaml$/"],
+      "matchStrings": [
+        "upstream_image:[ \\t]*(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ],
   "lockFileMaintenance": {
