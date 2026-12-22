@@ -5,19 +5,21 @@ on:
     branches: ["main"]
     paths:
       - "apps/authelia/**"
-      - ".github/actions/setup-apko-melange/**"
       - ".github/workflows/authelia.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "apps/authelia/**"
-      - ".github/actions/setup-apko-melange/**"
       - ".github/workflows/authelia.yml"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MELANGE_VERSION: v0.67.0
+  APKO_IMAGE: ghcr.io/wolfi-dev/sdk:latest@sha256:f21c2574242bdd507b643cdda94fb5d95f104728fa9ca72bf0cef16565336865
 
 jobs:
   image-check:
@@ -27,27 +29,32 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Setup apko and melange
-        uses: ./.github/actions/setup-apko-melange
-
       - name: Build local APK package
-        run: |
-          set -euo pipefail
-          melange keygen "$RUNNER_TEMP/melange.rsa"
-          melange build apps/authelia/melange.yaml \
-            --arch amd64 \
-            --signing-key "$RUNNER_TEMP/melange.rsa" \
-            --out-dir "$RUNNER_TEMP/packages"
+        uses: chainguard-dev/actions/melange-build@v1.8.7
+        with:
+          config: apps/authelia/melange.yaml
+          archs: x86_64
+          sign-with-temporary-key: true
+          repository-path: ${{ github.workspace }}/packages
+          signing-key-path: ${{ github.workspace }}/melange.rsa
+          version: ${{ env.MELANGE_VERSION }}
 
       - name: Build image
+        uses: chainguard-images/actions/apko-build@v1.0.44
+        with:
+          apko-image: ${{ env.APKO_IMAGE }}
+          config: apps/authelia/apko.yaml
+          tag: authelia:test
+          archs: x86_64
+          repository-append: ${{ github.workspace }}/packages
+          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+
+      - name: Load image
         run: |
           set -euo pipefail
-          apko publish apps/authelia/apko.yaml authelia:test \
-            --local \
-            --sbom=false \
-            --arch x86_64 \
-            --repository-append "$RUNNER_TEMP/packages" \
-            --keyring-append "$RUNNER_TEMP/melange.rsa.pub"
+          docker load --input output.tar
+          image_tag=$(tar -xOf output.tar manifest.json | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["RepoTags"][0])')
+          docker tag "$image_tag" authelia:test
 
       - name: Verify hardened image
         run: bash apps/authelia/scripts/image-tests/run.sh authelia:test
@@ -69,9 +76,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup apko and melange
-        uses: ./.github/actions/setup-apko-melange
-
       - name: Extract Upstream Version
         id: upstream
         run: |
@@ -83,13 +87,14 @@ jobs:
           echo "timestamp=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Build local APK package
-        run: |
-          set -euo pipefail
-          melange keygen "$RUNNER_TEMP/melange.rsa"
-          melange build apps/authelia/melange.yaml \
-            --arch amd64 \
-            --signing-key "$RUNNER_TEMP/melange.rsa" \
-            --out-dir "$RUNNER_TEMP/packages"
+        uses: chainguard-dev/actions/melange-build@v1.8.7
+        with:
+          config: apps/authelia/melange.yaml
+          archs: x86_64
+          sign-with-temporary-key: true
+          repository-path: ${{ github.workspace }}/packages
+          signing-key-path: ${{ github.workspace }}/melange.rsa
+          version: ${{ env.MELANGE_VERSION }}
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -99,37 +104,56 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Configure Docker to use Google Artifact Registry
-        run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
-
-      - name: Build and Push Image
-        id: publish
+      - name: Get Google Artifact Registry token
+        id: gcp_token
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/sbom"
-          image="europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/authelia:${{ steps.upstream.outputs.tag }}"
-          apko publish apps/authelia/apko.yaml "$image" \
-            --arch x86_64 \
-            --repository-append "$RUNNER_TEMP/packages" \
-            --keyring-append "$RUNNER_TEMP/melange.rsa.pub" \
-            --annotations "org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}" \
-            --sbom-path "$RUNNER_TEMP/sbom" \
-            --image-refs "$RUNNER_TEMP/image-refs.txt"
-          digest_line=$(tail -n 1 "$RUNNER_TEMP/image-refs.txt")
+          token=$(gcloud auth print-access-token)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Login to Google Artifact Registry
+        env:
+          GAR_TOKEN: ${{ steps.gcp_token.outputs.token }}
+        run: printf '%s' "$GAR_TOKEN" | docker login europe-west1-docker.pkg.dev --username oauth2accesstoken --password-stdin
+
+      - name: Prepare SBOM directory
+        run: mkdir -p sbom
+
+      - name: Build and Push Image
+        uses: chainguard-images/actions/apko-publish@v1.0.44
+        with:
+          apko-image: ${{ env.APKO_IMAGE }}
+          config: apps/authelia/apko.yaml
+          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/authelia:${{ steps.upstream.outputs.tag }}
+          archs: x86_64
+          repository-append: ${{ github.workspace }}/packages
+          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          annotations: org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}
+          sbom-path: ${{ github.workspace }}/sbom
+          image_refs: ${{ github.workspace }}/image-refs.txt
+          generic-user: oauth2accesstoken
+          generic-pass: ${{ steps.gcp_token.outputs.token }}
+
+      - name: Read published digest
+        id: published
+        run: |
+          set -euo pipefail
+          digest_line=$(tail -n 1 image-refs.txt)
           echo "digest=${digest_line##*@}" >> "$GITHUB_OUTPUT"
 
       - name: Upload SBOMs
         uses: actions/upload-artifact@v7.0.2
         with:
           name: authelia-sbom
-          path: ${{ runner.temp }}/sbom/*.spdx.json
+          path: sbom/*.spdx.json
           if-no-files-found: error
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/authelia
-          subject-digest: ${{ steps.publish.outputs.digest }}
+          subject-digest: ${{ steps.published.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
 
@@ -137,8 +161,8 @@ jobs:
         uses: actions/attest@v4.2.2
         with:
           subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/authelia
-          subject-digest: ${{ steps.publish.outputs.digest }}
-          sbom-path: ${{ runner.temp }}/sbom/sbom-index.spdx.json
+          subject-digest: ${{ steps.published.outputs.digest }}
+          sbom-path: sbom/sbom-index.spdx.json
           push-to-registry: true
           create-storage-record: false
 
