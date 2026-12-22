@@ -1,7 +1,7 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/ellen
   tag: "0.1.3"
-  digest: sha256:b2f4a67f73491432128c445723084466ad18fdb42f24abd88650b94eafa24ec7
+  digest: sha256:50e14fd690fb25774d3c53d1ab04a2f757554b3adad051fee625c711adf12d25
   pullPolicy: IfNotPresent
 
 secretStore: secret-store
