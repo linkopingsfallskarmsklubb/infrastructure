@@ -1,0 +1,42 @@
+name: image pins
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "apps/argocd/**"
+      - "apps/valkey/**"
+      - "charts/argo-cd/values.yaml"
+      - ".github/workflows/apko-images.yml"
+      - ".github/workflows/argocd.yml"
+      - ".github/workflows/valkey.yml"
+      - ".github/workflows/image-pins.yml"
+      - "scripts/check-image-pins.sh"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "apps/argocd/**"
+      - "apps/valkey/**"
+      - "charts/argo-cd/values.yaml"
+      - ".github/workflows/apko-images.yml"
+      - ".github/workflows/argocd.yml"
+      - ".github/workflows/valkey.yml"
+      - ".github/workflows/image-pins.yml"
+      - "scripts/check-image-pins.sh"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check image pins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check image pin consistency
+        run: bash scripts/check-image-pins.sh

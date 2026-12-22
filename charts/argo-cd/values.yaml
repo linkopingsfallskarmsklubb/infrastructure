@@ -1,17 +1,16 @@
+# Upstream chart renders repository:tag; append @digest to pin the image.
+_argocdImage: &argocdImage
+  repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/argocd
+  tag: "v3.6.7-wolfi@sha256:6f711e4e0a80083aa7d922eb8d03ba4a5ce63f51af96266eeddea48592cc61b2"
+  imagePullPolicy: IfNotPresent
+
 argo-cd:
   createAggregateRoles: false
   global:
-    # Upstream chart renders repository:tag; append @digest to pin the image.
-    image:
-      repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/argocd
-      tag: "v3.6.7-wolfi@sha256:6f711e4e0a80083aa7d922eb8d03ba4a5ce63f51af96266eeddea48592cc61b2"
-      imagePullPolicy: IfNotPresent
+    image: *argocdImage
   dex:
     enabled: false
-    image:
-      repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/argocd
-      tag: "v3.6.7-wolfi@sha256:6f711e4e0a80083aa7d922eb8d03ba4a5ce63f51af96266eeddea48592cc61b2"
-      imagePullPolicy: IfNotPresent
+    image: *argocdImage
     containerSecurityContext:
       runAsUser: 999
   notifications:
