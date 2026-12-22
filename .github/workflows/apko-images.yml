@@ -184,10 +184,16 @@ jobs:
           timestamp=$(date -u +'%Y%m%d%H%M%S')
           if [ "${VERSION_SOURCE}" = "gitversion" ]; then
             tag="${GITVERSION}"
-            test -n "$tag"
+            if [ -z "$tag" ]; then
+              echo "ERROR: GitVersion produced an empty version for ${APP}" >&2
+              exit 1
+            fi
             if [ -n "${SUPPLIER_VERSION_VAR}" ]; then
               supplier=$(sed -n "s/^  ${SUPPLIER_VERSION_VAR}: //p" "apps/${APP}/melange.yaml" | head -n 1)
-              test -n "$supplier"
+              if [ -z "$supplier" ]; then
+                echo "ERROR: missing supplier version field '${SUPPLIER_VERSION_VAR}' in apps/${APP}/melange.yaml" >&2
+                exit 1
+              fi
               tag="${supplier}-${tag}"
             fi
             release_tag="${APP}/${tag}"

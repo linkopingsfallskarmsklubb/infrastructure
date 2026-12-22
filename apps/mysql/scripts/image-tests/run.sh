@@ -17,7 +17,7 @@ case "$user" in
   *) echo "ERROR: expected USER 999:999, got '$user'" >&2; exit 1 ;;
 esac
 
-version="$($ENGINE run --rm --entrypoint /usr/sbin/mysqld "$IMAGE" --version 2>&1)"
+version="$($ENGINE run --rm --entrypoint /usr/bin/mysqld "$IMAGE" --version 2>&1)"
 echo "$version" | grep -q '8\.0\.46' || {
   echo "ERROR: expected MySQL 8.0.46, got: $version" >&2
   exit 1

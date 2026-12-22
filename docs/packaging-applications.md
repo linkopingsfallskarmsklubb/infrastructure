@@ -258,9 +258,11 @@ pipeline:
   (Wolfi's `/usr/sbin` resolves to `bin`, so `/usr/sbin/mysqld` still works).
 - For `db-tools`, the local package extracts the pinned MySQL 8.0.46 client
   binaries/libs into `/opt/mysql`, creates the LD_LIBRARY_PATH wrappers, and
-  copies `apps/db-tools/scripts/` into `/usr/src/scripts/`. Melange needs
-  `--source-dir "$PWD"` locally (the `melange-build` action passes
-  `source-dir` automatically) so repo scripts are available to the pipeline.
+  copies `apps/db-tools/scripts/` into `/usr/src/scripts/`. The APK package
+  version is a static wrapper version; image and release tags come from
+  GitVersion. Melange needs `--source-dir "$PWD"` locally (the `melange-build`
+  action passes `source-dir` automatically) so repo scripts are available to
+  the pipeline.
 
 `apko.yaml` replaces base-image assembly, `apk add`, `passwd`/`group`, and
 filesystem setup with declarative config:
@@ -348,8 +350,8 @@ entrypoint:
     image; Wolfi MySQL runtime library packages (same list as before); UID/GID
     999; paths `/var/lib/mysql` (`0755`), `/var/lib/mysql-files` (`0750`),
     `/var/run/mysqld` (`0755`), `/var/log/mysqld.log` (`0640`), initdb/conf
-    dirs, `/tmp`, `/etc/localtime`; env `MYSQL_MAJOR`, `MYSQL_VERSION`,
-    HOME/PATH/SSL/TZ; entrypoint `/usr/local/bin/docker-entrypoint.sh`,
+    dirs, `/tmp`, `/etc/localtime`; env `MYSQL_MAJOR`, HOME/PATH/SSL/TZ;
+    entrypoint `/usr/local/bin/docker-entrypoint.sh`,
     `cmd: mysqld`. Test fresh init + query on read-only rootfs.
   - `db-tools`: `db-tools` package + Wolfi `google-cloud-sdk`,
     `postgresql-17-client`, bash/coreutils/tools; UID/GID 10001, `/work`,

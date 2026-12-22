@@ -117,13 +117,21 @@ upstream OS image for an easily rebased service.
 
 ### Wolfi rules
 
+These rules apply to Dockerfile images that use
+`cgr.dev/chainguard/wolfi-base` or another Wolfi runtime image (for example in
+separate repositories). There are no `wolfi-base` Dockerfiles in this repo
+today (`ellen`/`weather` use Chainguard Python images); apko/melange images
+declare packages directly in `apko.yaml` and do not need `apk`/`busybox`
+cleanup.
+
 - Pin the Wolfi base (`cgr.dev/chainguard/wolfi-base:latest@sha256:...` or a
   Chainguard runtime image) by digest, just like every other `FROM`.
-- Run `apk add --no-cache <needed packages>` only in a builder stage; final
-  images should not contain `apk` or a package manager. Remove `busybox`
-  manually if it remains from the base (verify with `test ! -e /bin/busybox`
-  or `test ! -e /bin/sh` as appropriate) and remove `/var/cache/apk`, `/etc/apk`,
-  `/lib/apk`, `/usr/share/apk`, `/sbin/apk`, `/usr/bin/apk`.
+- In Dockerfile builds, run `apk add --no-cache <needed packages>` only in a
+  builder stage; final images should not contain `apk` or a package manager.
+  Remove `busybox` manually if it remains from the base (verify with
+  `test ! -e /bin/busybox` or `test ! -e /bin/sh` as appropriate) and remove
+  `/var/cache/apk`, `/etc/apk`, `/lib/apk`, `/usr/share/apk`, `/sbin/apk`,
+  `/usr/bin/apk`.
 - Wolfi uses glibc and symlinks `/bin -> usr/bin`, `/lib -> usr/lib`, and
   `/var/run -> ../run`. Install binaries under `/usr/bin`/`/usr/local/bin`,
   not `/bin`; when staging a rootfs under `/out`, stage `/var/run` content under
@@ -434,11 +442,11 @@ Lessons learned from real incidents:
   (`lldap` `/app/app`).
 - Chart scripts' health endpoints must match the image's actual endpoint
   (`lldap` `/health`, not `/api/health`).
-- In Dockerfiles, `apk del busybox` can report busybox cannot be removed from
-  `wolfi-base`; explicitly remove `/bin/busybox`, `/usr/bin/busybox`, unwanted
-  symlinks and `/bin/sh` when building a shell-free image, and verify with the
-  image test. In apko, simply do not include `busybox`/shell packages in
-  shell-free images.
+- In Dockerfile builds based on `wolfi-base` (legacy/separate-repo builds),
+  `apk del busybox` can report busybox cannot be removed from `wolfi-base`;
+  explicitly remove `/bin/busybox`, `/usr/bin/busybox`, unwanted symlinks and
+  `/bin/sh` when building a shell-free image, and verify with the image test.
+  In apko, simply do not include `busybox`/shell packages in shell-free images.
 - Melange usrmerge linter rejects `/usr/sbin` package paths (use `/usr/bin`,
   e.g. `/usr/bin/mysqld`); repo-copy pipelines need `--source-dir "$PWD"` in
   local builds (CI action supplies it). Use melange `fetch` with pinned
