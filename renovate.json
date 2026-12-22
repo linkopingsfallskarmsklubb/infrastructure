@@ -44,6 +44,16 @@
     },
     {
       "customType": "regex",
+      "description": "Argo CD chart image repository/tag@digest",
+      "managerFilePatterns": ["/^charts\\/argo-cd\\/values\\.yaml$/"],
+      "matchStrings": [
+        "repository:[ \\t]*(?<depName>[^\\r\\n]+?)[ \\t]*\\r?\\n[ \\t]+tag:[ \\t]*[\"']?(?<currentValue>[^@\"'\\r\\n]+)@(?<currentDigest>sha256:[a-f0-9]{64})[\"']?"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Apko/melange upstream image tag@digest pins",
       "managerFilePatterns": ["/^apps\\/[^/]+\\/melange\\.yaml$/"],
       "matchStrings": [

@@ -481,6 +481,13 @@ authelia:
 Renovate's second custom manager extracts `registry`, `repository`, and
 `tag@digest`.
 
+### Argo CD subchart images
+
+The upstream `argo-cd` chart renders `repository:tag`, so pinned images use
+`tag: "<tag>@sha256:<64 hex>"` to produce a valid `repository:tag@sha256:<64 hex>`
+reference. The Argo CD chart values use this for the local `valkey` cache image;
+Renovate's Argo CD custom manager extracts `repository` and `tag@digest`.
+
 ### LLDAP helper image
 
 ```yaml
