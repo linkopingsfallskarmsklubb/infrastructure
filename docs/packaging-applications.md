@@ -49,7 +49,6 @@ apps/<app>/
 ├── apko.yaml                   # runtime image config
 ├── apko-tools.yaml             # optional helper image config (lldap)
 └── scripts/image-tests/run.sh
-.github/actions/setup-apko-melange/action.yml
 .github/workflows/<app>.yml
 charts/<app>/values.yaml
 charts/<app>/templates/...
@@ -77,9 +76,10 @@ infrastructure repo only pins their GAR digests in charts.
 ## 3. Common Hardening Rules
 
 1. Pin upstream OCI images by tag + digest in `melange.yaml`
-   (`vars.upstream_image`) or Dockerfile `FROM`; pin apko/melange tool
-   versions in `.github/actions/setup-apko-melange`. Never use unpinned mutable
-   tags.
+   (`vars.upstream_image`) or Dockerfile `FROM`; pin melange version
+   (`MELANGE_VERSION`) and the apko SDK image digest (`APKO_IMAGE`) in workflow
+   `env` (tracked by Renovate) and pin official action refs. Never use
+   unpinned mutable tags.
 2. Allow-list `.dockerignore` for source-built Docker apps; apko/melange
    wrapper builds do not use a Docker build context. Never include `.git`,
    `.env`, local caches, tests or credentials.
@@ -359,23 +359,26 @@ follow-up stage.
 Per-app workflow `.github/workflows/<app>.yml`:
 
 - Triggers on pushes to `main`, PRs and `workflow_dispatch` for
-  `apps/<app>/**`, `.github/actions/setup-apko-melange/**`, and the workflow
-  file; uses a `concurrency` group.
+  `apps/<app>/**` and the workflow file; uses a `concurrency` group.
 - **apko/melange wrapper images** (currently `authelia`, `external-secrets`,
   `lldap`, `lldaptools`, `postgres`):
-  - `image-check` (all events): install pinned `apko`/`melange` via
-    `.github/actions/setup-apko-melange`, generate an ephemeral signing key,
-    build the local APK package(s) with `melange build`, build/load the test
-    image with `apko publish --local --sbom=false`, and run
-    `scripts/image-tests/run.sh` with the test tag. LLDAP builds both
-    `apko.yaml` (runtime) and `apko-tools.yaml` (tools).
+  - `image-check` (all events): build the local signed APK package(s) with
+    official `chainguard-dev/actions/melange-build` (`sign-with-temporary-key:
+    true`, pinned `version` from `env.MELANGE_VERSION`), build the test image
+    with `chainguard-images/actions/apko-build` (pinned `apko-image` digest
+    from `env.APKO_IMAGE`), load/tag `output.tar`, and run
+    `scripts/image-tests/run.sh` with the test tag. LLDAP builds/loads both
+    `apko.yaml` (runtime) and `apko-tools.yaml` (tools). The local APK repo and
+    signing key live in the workspace because the apko actions run in
+    containers that mount the workspace.
   - `build-and-release` (not PRs): extract the upstream tag from
     `vars.upstream_image` in `apps/<app>/melange.yaml` (postgres maps
     `17.10-alpine3.22` → `17.10-wolfi`), rebuild the local package, authenticate
-    to GCP with `GCP_SA_KEY`, configure Docker for GAR, and `apko publish` to
-    GAR with `--arch x86_64`, `--annotations
-    org.opencontainers.image.version:<tag>`, `--sbom-path`, and
-    `--image-refs`. Upload the emitted SBOMs as workflow artifacts, attest
+    to GCP with `GCP_SA_KEY`, get a GAR access token (`oauth2accesstoken`),
+    log in to Docker for the attestation actions, and use
+    `chainguard-images/actions/apko-publish` with `generic-user`/`generic-pass`
+    GAR credentials, `--arch x86_64`, version annotation, `sbom-path`, and
+    `image_refs`. Upload the emitted SBOMs as workflow artifacts, attest
     provenance (SLSA) and SBOM to the published image with
     `actions/attest-build-provenance` / `actions/attest`, then create the
     GitHub release.

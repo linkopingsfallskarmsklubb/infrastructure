@@ -5,19 +5,21 @@ on:
     branches: ["main"]
     paths:
       - "apps/lldap/**"
-      - ".github/actions/setup-apko-melange/**"
       - ".github/workflows/lldap.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "apps/lldap/**"
-      - ".github/actions/setup-apko-melange/**"
       - ".github/workflows/lldap.yml"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MELANGE_VERSION: v0.67.0
+  APKO_IMAGE: ghcr.io/wolfi-dev/sdk:latest@sha256:f21c2574242bdd507b643cdda94fb5d95f104728fa9ca72bf0cef16565336865
 
 jobs:
   image-check:
@@ -27,37 +29,49 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Setup apko and melange
-        uses: ./.github/actions/setup-apko-melange
-
       - name: Build local APK packages
-        run: |
-          set -euo pipefail
-          melange keygen "$RUNNER_TEMP/melange.rsa"
-          melange build apps/lldap/melange.yaml \
-            --arch amd64 \
-            --signing-key "$RUNNER_TEMP/melange.rsa" \
-            --out-dir "$RUNNER_TEMP/packages"
+        uses: chainguard-dev/actions/melange-build@v1.8.7
+        with:
+          config: apps/lldap/melange.yaml
+          archs: x86_64
+          sign-with-temporary-key: true
+          repository-path: ${{ github.workspace }}/packages
+          signing-key-path: ${{ github.workspace }}/melange.rsa
+          version: ${{ env.MELANGE_VERSION }}
 
       - name: Build runtime image
+        uses: chainguard-images/actions/apko-build@v1.0.44
+        with:
+          apko-image: ${{ env.APKO_IMAGE }}
+          config: apps/lldap/apko.yaml
+          tag: lldap:test
+          archs: x86_64
+          repository-append: ${{ github.workspace }}/packages
+          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+
+      - name: Load runtime image
         run: |
           set -euo pipefail
-          apko publish apps/lldap/apko.yaml lldap:test \
-            --local \
-            --sbom=false \
-            --arch x86_64 \
-            --repository-append "$RUNNER_TEMP/packages" \
-            --keyring-append "$RUNNER_TEMP/melange.rsa.pub"
+          docker load --input output.tar
+          image_tag=$(tar -xOf output.tar manifest.json | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["RepoTags"][0])')
+          docker tag "$image_tag" lldap:test
 
       - name: Build tools image
+        uses: chainguard-images/actions/apko-build@v1.0.44
+        with:
+          apko-image: ${{ env.APKO_IMAGE }}
+          config: apps/lldap/apko-tools.yaml
+          tag: lldap-tools:test
+          archs: x86_64
+          repository-append: ${{ github.workspace }}/packages
+          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+
+      - name: Load tools image
         run: |
           set -euo pipefail
-          apko publish apps/lldap/apko-tools.yaml lldap-tools:test \
-            --local \
-            --sbom=false \
-            --arch x86_64 \
-            --repository-append "$RUNNER_TEMP/packages" \
-            --keyring-append "$RUNNER_TEMP/melange.rsa.pub"
+          docker load --input output.tar
+          image_tag=$(tar -xOf output.tar manifest.json | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["RepoTags"][0])')
+          docker tag "$image_tag" lldap-tools:test
 
       - name: Verify hardened images
         run: bash apps/lldap/scripts/image-tests/run.sh lldap:test lldap-tools:test
@@ -79,9 +93,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup apko and melange
-        uses: ./.github/actions/setup-apko-melange
-
       - name: Extract Upstream Version
         id: upstream
         run: |
@@ -93,13 +104,14 @@ jobs:
           echo "timestamp=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Build local APK packages
-        run: |
-          set -euo pipefail
-          melange keygen "$RUNNER_TEMP/melange.rsa"
-          melange build apps/lldap/melange.yaml \
-            --arch amd64 \
-            --signing-key "$RUNNER_TEMP/melange.rsa" \
-            --out-dir "$RUNNER_TEMP/packages"
+        uses: chainguard-dev/actions/melange-build@v1.8.7
+        with:
+          config: apps/lldap/melange.yaml
+          archs: x86_64
+          sign-with-temporary-key: true
+          repository-path: ${{ github.workspace }}/packages
+          signing-key-path: ${{ github.workspace }}/melange.rsa
+          version: ${{ env.MELANGE_VERSION }}
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -109,53 +121,78 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Configure Docker to use Google Artifact Registry
-        run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
-
-      - name: Build and Push Runtime Image
-        id: publish_runtime
+      - name: Get Google Artifact Registry token
+        id: gcp_token
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/sbom/runtime"
-          image="europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap:${{ steps.upstream.outputs.tag }}"
-          apko publish apps/lldap/apko.yaml "$image" \
-            --arch x86_64 \
-            --repository-append "$RUNNER_TEMP/packages" \
-            --keyring-append "$RUNNER_TEMP/melange.rsa.pub" \
-            --annotations "org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}" \
-            --sbom-path "$RUNNER_TEMP/sbom/runtime" \
-            --image-refs "$RUNNER_TEMP/image-refs-runtime.txt"
-          digest_line=$(tail -n 1 "$RUNNER_TEMP/image-refs-runtime.txt")
+          token=$(gcloud auth print-access-token)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Login to Google Artifact Registry
+        env:
+          GAR_TOKEN: ${{ steps.gcp_token.outputs.token }}
+        run: printf '%s' "$GAR_TOKEN" | docker login europe-west1-docker.pkg.dev --username oauth2accesstoken --password-stdin
+
+      - name: Prepare SBOM directories
+        run: mkdir -p sbom/runtime sbom/tools
+
+      - name: Build and Push Runtime Image
+        uses: chainguard-images/actions/apko-publish@v1.0.44
+        with:
+          apko-image: ${{ env.APKO_IMAGE }}
+          config: apps/lldap/apko.yaml
+          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap:${{ steps.upstream.outputs.tag }}
+          archs: x86_64
+          repository-append: ${{ github.workspace }}/packages
+          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          annotations: org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}
+          sbom-path: ${{ github.workspace }}/sbom/runtime
+          image_refs: ${{ github.workspace }}/image-refs-runtime.txt
+          generic-user: oauth2accesstoken
+          generic-pass: ${{ steps.gcp_token.outputs.token }}
+
+      - name: Read published runtime digest
+        id: published_runtime
+        run: |
+          set -euo pipefail
+          digest_line=$(tail -n 1 image-refs-runtime.txt)
           echo "digest=${digest_line##*@}" >> "$GITHUB_OUTPUT"
 
       - name: Build and Push Tools Image
-        id: publish_tools
+        uses: chainguard-images/actions/apko-publish@v1.0.44
+        with:
+          apko-image: ${{ env.APKO_IMAGE }}
+          config: apps/lldap/apko-tools.yaml
+          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools:${{ steps.upstream.outputs.tag }}
+          archs: x86_64
+          repository-append: ${{ github.workspace }}/packages
+          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          annotations: org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}
+          sbom-path: ${{ github.workspace }}/sbom/tools
+          image_refs: ${{ github.workspace }}/image-refs-tools.txt
+          generic-user: oauth2accesstoken
+          generic-pass: ${{ steps.gcp_token.outputs.token }}
+
+      - name: Read published tools digest
+        id: published_tools
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/sbom/tools"
-          image="europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools:${{ steps.upstream.outputs.tag }}"
-          apko publish apps/lldap/apko-tools.yaml "$image" \
-            --arch x86_64 \
-            --repository-append "$RUNNER_TEMP/packages" \
-            --keyring-append "$RUNNER_TEMP/melange.rsa.pub" \
-            --annotations "org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}" \
-            --sbom-path "$RUNNER_TEMP/sbom/tools" \
-            --image-refs "$RUNNER_TEMP/image-refs-tools.txt"
-          digest_line=$(tail -n 1 "$RUNNER_TEMP/image-refs-tools.txt")
+          digest_line=$(tail -n 1 image-refs-tools.txt)
           echo "digest=${digest_line##*@}" >> "$GITHUB_OUTPUT"
 
       - name: Upload SBOMs
         uses: actions/upload-artifact@v7.0.2
         with:
           name: lldap-sbom
-          path: ${{ runner.temp }}/sbom/**/*.spdx.json
+          path: sbom/**/*.spdx.json
           if-no-files-found: error
 
       - name: Attest runtime build provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap
-          subject-digest: ${{ steps.publish_runtime.outputs.digest }}
+          subject-digest: ${{ steps.published_runtime.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
 
@@ -163,8 +200,8 @@ jobs:
         uses: actions/attest@v4.2.2
         with:
           subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap
-          subject-digest: ${{ steps.publish_runtime.outputs.digest }}
-          sbom-path: ${{ runner.temp }}/sbom/runtime/sbom-index.spdx.json
+          subject-digest: ${{ steps.published_runtime.outputs.digest }}
+          sbom-path: sbom/runtime/sbom-index.spdx.json
           push-to-registry: true
           create-storage-record: false
 
@@ -172,7 +209,7 @@ jobs:
         uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools
-          subject-digest: ${{ steps.publish_tools.outputs.digest }}
+          subject-digest: ${{ steps.published_tools.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
 
@@ -180,8 +217,8 @@ jobs:
         uses: actions/attest@v4.2.2
         with:
           subject-name: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools
-          subject-digest: ${{ steps.publish_tools.outputs.digest }}
-          sbom-path: ${{ runner.temp }}/sbom/tools/sbom-index.spdx.json
+          subject-digest: ${{ steps.published_tools.outputs.digest }}
+          sbom-path: sbom/tools/sbom-index.spdx.json
           push-to-registry: true
           create-storage-record: false
 

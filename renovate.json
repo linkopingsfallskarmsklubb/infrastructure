@@ -51,6 +51,27 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "apko/melange workflow tool versions",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/[^/]+\\.yml$/"],
+      "matchStrings": [
+        "MELANGE_VERSION:[ \\t]*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "depNameTemplate": "chainguard-dev/melange",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "apko SDK image digest used by chainguard-images/actions",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/[^/]+\\.yml$/"],
+      "matchStrings": [
+        "APKO_IMAGE:[ \\t]*(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ],
   "lockFileMaintenance": {
