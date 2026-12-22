@@ -23,6 +23,7 @@ For step-by-step recipes on choosing and building a runtime see
 | `weather` | `apps/weather` | Dockerfile | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
 | `skywinone` | `apps/skywinone` | apko+melange | Wolfi OpenJDK 21 + Tomcat 10 | Pinned Tomcat/WAR downloads with checksums, exploded WAR, shell-free |
 | `external-secrets` | `apps/external-secrets` | apko+melange | Minimal Wolfi/static Go | Upstream binary packaged from pinned image, shell-free |
+| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD 3.6.6 + Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, intended for Argo CD/Dex |
 | `db-tools` | `apps/db-tools` | apko+melange | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries + scripts |
 | `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | Dockerfile | `scratch`, static musl | Shell-free |
 | `authelia` | `apps/authelia` | apko+melange | Wolfi glibc rootfs | Upstream binary packaged from pinned image, shell-free |
@@ -42,7 +43,7 @@ in remaining Dockerfiles. Wolfi package versions pinned in `apko.yaml` (e.g.
 ## apko / melange builds
 
 Migrated images (`authelia`, `external-secrets`, `lldap`/`lldaptools`,
-`postgres`, `mysql`, `db-tools`, `skywinone`, `valkey`) use:
+`postgres`, `mysql`, `db-tools`, `skywinone`, `valkey`, `argocd`) use:
 
 - `apps/<app>/melange.yaml` (when needed): builds a local package that fetches
   pinned upstream files from an OCI image by digest (`crane export`) or pinned
@@ -90,13 +91,13 @@ runtime decision matrix and recipes for:
   (`26.3.0-0.2.0`).
 - Rebased wrapper images use the **upstream application version** as the image
   tag (`authelia:4.39.28`, `lldap:v0.6.4`, `postgres:17.10-wolfi`,
-  `mysql:8.0.46-wolfi`). Rebuilds of the same upstream version keep the tag and
-  produce a new digest, which is the actual deployed identity; Renovate updates
-  the chart digest pinned for that tag. The `org.opencontainers.image.version`
-  label records the upstream version.
+  `mysql:8.0.46-wolfi`, `argocd:v3.6.6-wolfi`). Rebuilds of the same upstream
+  version keep the tag and produce a new digest, which is the actual deployed
+  identity; Renovate updates the chart digest pinned for that tag. The
+  `org.opencontainers.image.version` label records the upstream version.
 - Upstream wrapper workflows (`authelia`, `external-secrets`, `lldap`,
-  `postgres`, `mysql`) do not use GitVersion. Their GitHub releases use the tag
-  and title `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
+  `postgres`, `mysql`, `argocd`) do not use GitVersion. Their GitHub releases
+  use the tag and title `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
   `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC build timestamp), e.g.
   `authelia/4.39.28-20261218144100`. These release tags are immutable build
   history; container image tags remain the upstream versions above.
@@ -111,10 +112,10 @@ These images are not rebased onto Wolfi:
 - **ADS-B Ultrafeeder** (`ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder`):
   requires privileged RTL-SDR USB access and ships an upstream s6/readsb/dump1090/nginx
   stack that is not practical to rebase.
-- **Argo CD platform** (`quay.io/argoproj/argocd`, Dex): deployed and
-  versioned by the upstream `argo-cd` Helm chart. Chart updates are tracked by
-  Renovate. The ephemeral cache uses the hardened local `valkey` image; Argo
-  CD/Dex application images remain upstream for now.
+- **Argo CD platform** (`argo-cd` Helm chart): chart/config structure is
+  upstream-managed and tracked by Renovate. The ephemeral cache uses the local
+  `valkey` image; the Argo CD/Dex application image is built locally as
+  `argocd` (chart wiring follows).
 - **k3s cluster infrastructure** (Traefik, CoreDNS, local-path-provisioner,
   metrics-server, svclb): managed by k3s itself.
 

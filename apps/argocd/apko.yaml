@@ -1,0 +1,97 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - argocd
+    - bash
+    - bash-binsh
+    - ca-certificates-bundle
+    - coreutils
+    - git
+    - gnupg-gpgconf
+    - gpg
+    - gpg-agent
+    - openssh-client
+    - tini
+    - tzdata
+
+accounts:
+  groups:
+    - groupname: argocd
+      gid: 999
+  users:
+    - username: argocd
+      uid: 999
+      gid: 999
+      shell: /bin/bash
+      homedir: /home/argocd
+  run-as: "999:999"
+
+archs:
+  - x86_64
+
+environment:
+  ARGOCD_USER_ID: "999"
+  GRPC_ENABLE_TXT_SERVICE_CONFIG: "false"
+  HOME: /home/argocd
+  LANG: C.UTF-8
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  SSL_CERT_DIR: /etc/ssl/certs
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  TZ: UTC
+  USER: argocd
+
+paths:
+  - path: /home/argocd
+    type: directory
+    uid: 999
+    gid: 999
+    permissions: 0o775
+  - path: /app/config
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /app/config/ssh
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /app/config/tls
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /app/config/gpg
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /app/config/gpg/source
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /app/config/gpg/keys
+    type: directory
+    uid: 999
+    gid: 999
+    permissions: 0o700
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /home/argocd
+
+entrypoint:
+  command: /usr/bin/tini --

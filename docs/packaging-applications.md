@@ -24,6 +24,7 @@ Is the deliverable a static binary (Rust musl/rustls, Go CGO_ENABLED=0, static-p
       ├─ Upstream dynamic/glibc? → apko + melange (Wolfi glibc packages + upstream artifact)
       ├─ Database needing entrypoint/CLI? → apko + melange (Wolfi DB packages + upstream artifacts)
       ├─ Redis-compatible cache?  → apko (pinned Wolfi Valkey packages, shell-free)
+      ├─ Argo CD/Dex component image? → apko + melange (upstream binaries/tools + Wolfi git/gpg/ssh/tini/shell)
       ├─ Chart needs shell/CLI helper? → separate apko/Wolfi helper image (e.g. lldaptools, db-tools)
       └─ Hardware/platform image? → keep upstream digest-pinned, document exception
 ```
@@ -207,7 +208,7 @@ Used by `skywinone` (apko + melange).
 ### 4.4 Upstream wrapper, database and helper images with apko + melange
 
 Used by `external-secrets`, `authelia`, `lldap`/`lldaptools`, `postgres`,
-`mysql`, and `db-tools`. These images no longer use Dockerfiles.
+`mysql`, `db-tools`, and `argocd`. These images no longer use Dockerfiles.
 
 Each app has:
 
@@ -277,6 +278,17 @@ pipeline:
   available for the Argo CD chart. Wolfi's `posix-libc-utils` dependency pulls
   `bash`, so `apko.yaml` masks `/usr/bin/bash` as a non-executable file and the
   image test verifies both `/bin/sh` and `/usr/bin/bash` are unavailable.
+- For `argocd`, `melange.yaml` extracts the pinned upstream `argocd` binary and
+  component symlinks, Helm/Kustomize/git-lfs, wrapper/entrypoint scripts,
+  `connect-proxy`, and `/etc/gitconfig` from
+  `quay.io/argoproj/argocd:v3.6.6`; `apko.yaml` adds Wolfi git, GPG,
+  OpenSSH client, tini, coreutils, bash/`/bin/sh`, CA certs, and tzdata. The
+  shell is required because the chart's repo-server `copyutil` init container
+  runs `sh -c` and the wrapper scripts are `/bin/sh`. The image runs as UID/GID
+  999, preserves `/home/argocd` and `/app/config/...` (`gpg/keys` 0700 owned by
+  999), links `/etc/ssh/ssh_known_hosts` to `/app/config/ssh/ssh_known_hosts`,
+  and uses `/usr/bin/tini --` as entrypoint. The same image is intended for
+  the Argo CD Dex container via a chart `dex.image` override.
 
 `apko.yaml` replaces base-image assembly, `apk add`, `passwd`/`group`, and
 filesystem setup with declarative config:
@@ -387,7 +399,7 @@ entrypoint:
 **apko/melange images** use a shared reusable workflow
 `.github/workflows/apko-images.yml` (`on: workflow_call`). Per-app workflows
 (`authelia.yml`, `external-secrets.yml`, `lldap.yml`, `postgres.yml`,
-`mysql.yml`, `db-tools.yml`, `skywinone.yml`, `valkey.yml`) are thin callers
+`mysql.yml`, `db-tools.yml`, `skywinone.yml`, `valkey.yml`, `argocd.yml`) are thin callers
 with path-filtered triggers, concurrency, job permissions and the `with` inputs
 (`app`, `image`, `test_tag`, optional `tag_suffix`, tools inputs,
 `build_melange`, and version inputs `version_source`, `supplier_version_var`,
@@ -427,8 +439,8 @@ pins (Renovate tracks them once) and the common job logic:
   with `actions/attest-build-provenance` / `actions/attest`, then creates the
   GitHub release.
 - Upstream wrapper workflows (`authelia`, `external-secrets`, `lldap`,
-  `postgres`, `mysql`) and the static Wolfi image (`valkey`) do not use
-  GitVersion. Release tags/names use
+  `postgres`, `mysql`, `argocd`) and the static Wolfi image (`valkey`) do not
+  use GitVersion. Release tags/names use
   `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
   `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC), e.g.
   `authelia/4.39.28-20261218144100`; container image tags remain the upstream

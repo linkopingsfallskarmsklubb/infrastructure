@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+IMAGE="${1:?usage: $0 IMAGE}"
+ENGINE="${CONTAINER_ENGINE:-}"
+if [ -z "$ENGINE" ]; then
+  if command -v docker >/dev/null 2>&1; then ENGINE=docker; else ENGINE=podman; fi
+fi
+
+user="$($ENGINE image inspect --format '{{.Config.User}}' "$IMAGE")"
+case "$user" in
+  999|999:999) ;;
+  *) echo "ERROR: expected USER 999:999, got '$user'" >&2; exit 1 ;;
+esac
+
+entrypoint="$($ENGINE image inspect --format '{{json .Config.Entrypoint}}' "$IMAGE")"
+echo "$entrypoint" | grep -q '/usr/bin/tini' || {
+  echo "ERROR: expected /usr/bin/tini entrypoint, got: $entrypoint" >&2
+  exit 1
+}
+
+# The chart's repo-server copyutil init container runs sh -c with /bin/cp and
+# /bin/ln, so the runtime must keep a working shell and coreutils.
+$ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /bin/sh "$IMAGE" -eu -c '
+  /bin/cp /etc/gitconfig /tmp/gitconfig
+  /bin/ln -sf /tmp/gitconfig /tmp/gitconfig-link
+  test -f /tmp/gitconfig-link
+'
+
+# Exercise the default tini entrypoint the same way the chart passes args.
+version="$($ENGINE run --rm --read-only --tmpfs /tmp "$IMAGE" /usr/local/bin/argocd version --client 2>&1)"
+echo "$version" | grep -q 'argocd: v3\.6\.6' || {
+  echo "ERROR: expected Argo CD v3.6.6, got: $version" >&2
+  exit 1
+}
+
+for component in argocd-server argocd-repo-server argocd-application-controller argocd-dex argocd-cmp-server; do
+  $ENGINE run --rm --read-only --entrypoint "/usr/local/bin/$component" "$IMAGE" --help >/dev/null
+done
+$ENGINE run --rm --read-only --entrypoint /usr/local/bin/argocd "$IMAGE" \
+  admin redis-initial-password --help >/dev/null
+
+git_version="$($ENGINE run --rm --read-only --entrypoint /usr/bin/git "$IMAGE" --version)"
+echo "$git_version" | grep -q 'git version' || {
+  echo "ERROR: unexpected git version output: $git_version" >&2
+  exit 1
+}
+$ENGINE run --rm --read-only --entrypoint /usr/bin/git "$IMAGE" config --system --list | grep -q '^filter\.lfs\.clean='
+
+$ENGINE run --rm --read-only --entrypoint /usr/local/bin/helm "$IMAGE" version --short | grep -q '^v4\.3\.3'
+$ENGINE run --rm --read-only --tmpfs /tmp --entrypoint /bin/sh "$IMAGE" -eu -c '
+  helm create /tmp/chart >/dev/null
+  helm template smoke /tmp/chart >/dev/null
+'
+$ENGINE run --rm --read-only --entrypoint /usr/local/bin/kustomize "$IMAGE" version | grep -q 'v5\.8\.3'
+$ENGINE run --rm --read-only --entrypoint /usr/local/bin/git-lfs "$IMAGE" version | grep -q 'git-lfs/3\.8\.1'
+$ENGINE run --rm --read-only --entrypoint /usr/bin/gpg "$IMAGE" --version | grep -q 'GnuPG'
+$ENGINE run --rm --read-only --entrypoint /usr/local/bin/gpg-wrapper.sh "$IMAGE" --version | grep -q 'GnuPG'
+$ENGINE run --rm --read-only --entrypoint /usr/bin/ssh "$IMAGE" -V 2>&1 | grep -q 'OpenSSH'
+$ENGINE run --rm --read-only --entrypoint /usr/bin/tini "$IMAGE" --version | grep -q 'tini version'
+proxy_output="$($ENGINE run --rm --read-only --entrypoint /usr/bin/connect-proxy "$IMAGE" 2>&1 || true)"
+echo "$proxy_output" | grep -q 'usage:.*connect-proxy' || {
+  echo "ERROR: connect-proxy did not start correctly: $proxy_output" >&2
+  exit 1
+}
+
+$ENGINE run --rm --read-only --entrypoint /bin/sh "$IMAGE" -eu -c '
+  test -f /app/config/ssh/ssh_known_hosts
+  test "$(stat -c %a /app/config/ssh/ssh_known_hosts)" = 644
+  test -L /etc/ssh/ssh_known_hosts
+  test "$(readlink /etc/ssh/ssh_known_hosts)" = /app/config/ssh/ssh_known_hosts
+  test "$(stat -c %u:%g:%a /app/config/gpg/keys)" = 999:999:700
+  test "$(stat -c %u:%g:%a /home/argocd)" = 999:999:775
+  test -x /usr/local/bin/entrypoint.sh
+  test -x /usr/local/bin/gpg-wrapper.sh
+  test -x /usr/local/bin/git-verify-wrapper.sh
+  test -L /usr/local/bin/argocd-server
+  test -L /usr/local/bin/uid_entrypoint.sh
+'
+
+echo "OK: $IMAGE runs Argo CD 3.6.6 as $user with bundled tools and read-only rootfs support"
