@@ -280,8 +280,8 @@ pipeline:
   image test verifies both `/bin/sh` and `/usr/bin/bash` are unavailable.
 - For `argocd`, `melange.yaml` extracts the pinned upstream `argocd` binary and
   component symlinks, Helm/Kustomize/git-lfs, wrapper/entrypoint scripts,
-  `connect-proxy`, and `/etc/gitconfig` from
-  `quay.io/argoproj/argocd:v3.6.6`; `apko.yaml` adds Wolfi git, GPG,
+  `connect-proxy`, and `/etc/gitconfig` from the pinned
+  `quay.io/argoproj/argocd` image; `apko.yaml` adds Wolfi git, GPG,
   OpenSSH client, tini, coreutils, bash/`/bin/sh`, CA certs, and tzdata. The
   shell is required because the chart's repo-server `copyutil` init container
   runs `sh -c` and the wrapper scripts are `/bin/sh`. The image runs as UID/GID
