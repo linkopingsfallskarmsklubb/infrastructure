@@ -20,11 +20,21 @@ on:
         type: string
         default: ""
         description: Optional suffix replacing the upstream tag suffix (e.g. wolfi for 17.10-alpine3.22 -> 17.10-wolfi)
+      build_melange:
+        required: false
+        type: boolean
+        default: true
+        description: Build a local melange APK package before assembling the image (set false for pure-Wolfi apko images)
       version_source:
         required: false
         type: string
         default: upstream
-        description: Version source - upstream (melange upstream_image) or gitversion (apps/<app>/GitVersion.yml)
+        description: Version source - upstream (melange upstream_image), gitversion (apps/<app>/GitVersion.yml), or static
+      static_version:
+        required: false
+        type: string
+        default: ""
+        description: Explicit image tag used when version_source is static (e.g. 9.0.4-wolfi)
       supplier_version_var:
         required: false
         type: string
@@ -69,6 +79,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Build local APK package
+        if: inputs.build_melange
         uses: chainguard-dev/actions/melange-build@v1.8.7
         with:
           config: apps/${{ inputs.app }}/melange.yaml
@@ -85,8 +96,8 @@ jobs:
           config: apps/${{ inputs.app }}/apko.yaml
           tag: ${{ inputs.test_tag }}
           archs: x86_64
-          repository-append: ${{ github.workspace }}/packages
-          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          repository-append: ${{ inputs.build_melange && format('{0}/packages', github.workspace) || '' }}
+          keyring-append: ${{ inputs.build_melange && format('{0}/melange.rsa.pub', github.workspace) || '' }}
 
       - name: Load image
         run: |
@@ -103,8 +114,8 @@ jobs:
           config: ${{ inputs.tools_apko_config }}
           tag: ${{ inputs.tools_test_tag }}
           archs: x86_64
-          repository-append: ${{ github.workspace }}/packages
-          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          repository-append: ${{ inputs.build_melange && format('{0}/packages', github.workspace) || '' }}
+          keyring-append: ${{ inputs.build_melange && format('{0}/melange.rsa.pub', github.workspace) || '' }}
 
       - name: Load tools image
         if: inputs.tools_image != ''
@@ -178,6 +189,7 @@ jobs:
           VERSION_SOURCE: ${{ inputs.version_source }}
           TAG_SUFFIX: ${{ inputs.tag_suffix }}
           SUPPLIER_VERSION_VAR: ${{ inputs.supplier_version_var }}
+          STATIC_VERSION: ${{ inputs.static_version }}
           GITVERSION: ${{ steps.gitversion.outputs.majorMinorPatch }}
         run: |
           set -euo pipefail
@@ -198,6 +210,14 @@ jobs:
             fi
             release_tag="${APP}/${tag}"
             release_name="${APP} ${tag}"
+          elif [ "${VERSION_SOURCE}" = "static" ]; then
+            tag="${STATIC_VERSION}"
+            if [ -z "$tag" ]; then
+              echo "ERROR: static_version is empty for ${APP}" >&2
+              exit 1
+            fi
+            release_tag="${APP}/${tag}-${timestamp}"
+            release_name="${APP} ${tag}-${timestamp}"
           elif [ "${VERSION_SOURCE}" != "upstream" ]; then
             echo "ERROR: unsupported version_source: ${VERSION_SOURCE}" >&2
             exit 1
@@ -220,6 +240,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Build local APK package
+        if: inputs.build_melange
         uses: chainguard-dev/actions/melange-build@v1.8.7
         with:
           config: apps/${{ inputs.app }}/melange.yaml
@@ -260,8 +281,8 @@ jobs:
           config: apps/${{ inputs.app }}/apko.yaml
           tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/${{ inputs.image }}:${{ steps.version.outputs.tag }}
           archs: x86_64
-          repository-append: ${{ github.workspace }}/packages
-          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          repository-append: ${{ inputs.build_melange && format('{0}/packages', github.workspace) || '' }}
+          keyring-append: ${{ inputs.build_melange && format('{0}/melange.rsa.pub', github.workspace) || '' }}
           annotations: org.opencontainers.image.version:${{ steps.version.outputs.tag }}
           sbom-path: ${{ github.workspace }}/sbom/primary
           image_refs: ${{ github.workspace }}/image-refs-primary.txt
@@ -283,8 +304,8 @@ jobs:
           config: ${{ inputs.tools_apko_config }}
           tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/${{ inputs.tools_image }}:${{ steps.version.outputs.tag }}
           archs: x86_64
-          repository-append: ${{ github.workspace }}/packages
-          keyring-append: ${{ github.workspace }}/melange.rsa.pub
+          repository-append: ${{ inputs.build_melange && format('{0}/packages', github.workspace) || '' }}
+          keyring-append: ${{ inputs.build_melange && format('{0}/melange.rsa.pub', github.workspace) || '' }}
           annotations: org.opencontainers.image.version:${{ steps.version.outputs.tag }}
           sbom-path: ${{ github.workspace }}/sbom/tools
           image_refs: ${{ github.workspace }}/image-refs-tools.txt

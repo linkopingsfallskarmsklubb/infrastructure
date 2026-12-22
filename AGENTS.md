@@ -14,9 +14,9 @@ repository.
 
 | Path | Purpose |
 |---|---|
-| `apps/<name>/` | Build sources for images built in this repo: `melange.yaml` + `apko*.yaml` for apko/melange images, or `Dockerfile` + `.dockerignore` for Dockerfile images; `scripts/image-tests/run.sh`; `GitVersion.yml` for internal apps. |
-| `.github/workflows/<app>.yml` | Per-app CI entrypoint: path-filtered triggers/callers for app workflows. apko/melange apps are thin callers of `.github/workflows/apko-images.yml`; Dockerfile apps keep full jobs. `infra-tag.yml` creates `infra/X.Y.Z` releases. |
-| `.github/workflows/apko-images.yml` | Reusable workflow (`workflow_call`) for apko/melange images: package build, image check, GAR publish, SBOM/provenance attestations and GitHub release. Holds shared `MELANGE_VERSION`/`APKO_IMAGE` pins. |
+| `apps/<name>/` | Build sources for images built in this repo: `melange.yaml` (when packaging upstream artifacts) + `apko*.yaml` for apko/melange images, `apko.yaml` only for pure-Wolfi apko images, or `Dockerfile` + `.dockerignore` for Dockerfile images; `scripts/image-tests/run.sh`; `GitVersion.yml` for internal apps. |
+| `.github/workflows/<app>.yml` | Per-app CI entrypoint: path-filtered triggers/callers for app workflows. apko/melange apps (and pure apko images) are thin callers of `.github/workflows/apko-images.yml`; Dockerfile apps keep full jobs. `infra-tag.yml` creates `infra/X.Y.Z` releases. |
+| `.github/workflows/apko-images.yml` | Reusable workflow (`workflow_call`) for apko/melange images: optional package build, image check, GAR publish, SBOM/provenance attestations and GitHub release. Holds shared `MELANGE_VERSION`/`APKO_IMAGE` pins. |
 | `charts/<name>/` | Helm charts deployed by Argo CD. Runtime images are pinned by digest in `values.yaml` (and `toolsImage` for helpers). |
 | `clusters/development/` | Development environment; manifests track `HEAD` of `main`. |
 | `clusters/cloud/` | Cloud environment; `manifests/values.yaml` pins `revision: infra/X.Y.Z`. |
@@ -59,6 +59,7 @@ repository only pins the resulting GAR digests in the charts.
 |---|---|---|---|
 | Internal apps (`ellen`, `weather`, `db-tools`) | `apps/<app>/GitVersion.yml` | app version (`0.5.11`, `4.9.2`, etc.) | `<app>/<version>` and `<app> <version>` |
 | `skywinone` | `apps/skywinone/GitVersion.yml` (tag prefix from previous tags) + melange `package.version` supplier | `<supplier>-<gitversion>` (`26.3.0-0.2.0`) | `skywinone/<combined>` and `skywinone <combined>` |
+| `valkey` (pure apko) | No GitVersion; static `static_version` | pinned Wolfi package version (`9.0.4-wolfi`) | `valkey/<tag>-<YYYYMMDDHHMMSS>` and `valkey <tag>-<YYYYMMDDHHMMSS>` (UTC) |
 | Rebased wrapper images (`authelia`, `external-secrets`, `lldap`/`lldaptools`, `postgres`, `mysql`) | No GitVersion | upstream version (`4.39.28`, `v3.0.0`, `v0.6.4`, `17.10-wolfi`, `8.0.46-wolfi`) | `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC) |
 | External repos (`insidan-api`, `insidan-web`, `adsb-state-events`) | Their own versioning | their release version | their own releases |
 
@@ -78,12 +79,12 @@ a legacy `:latest` tag in its own workflow; that is a future cleanup item.)
 ## 3. How Images Are Packaged
 
 Choose the smallest runtime that correctly runs the application. The core
-principle is: use `apko` + `melange` for application/database images (pinned
-upstream artifacts or release downloads packaged as local APKs and assembled
-from Wolfi packages), use `scratch` for truly static first-party builds, and
-keep `Dockerfile` only for Python runtime images (`ellen`, `weather`) or custom
-source builds. Never ship a full
-upstream OS image for an easily rebased service.
+principle is: use `apko` for application/database images (assembled from Wolfi
+packages, with `melange` when pinned upstream artifacts or release downloads
+must be packaged as local APKs), use `scratch` for truly static first-party
+builds, and keep `Dockerfile` only for Python runtime images (`ellen`,
+`weather`) or custom source builds. Never ship a full upstream OS image for an
+easily rebased service.
 
 ### Decision matrix
 
@@ -95,8 +96,9 @@ upstream OS image for an easily rebased service.
 | Python (`uv`) app | Chainguard Python `latest-dev` builder + `latest` runtime (both Wolfi) | `ellen`, `weather` |
 | Java / Tomcat app | `apko` + `melange`: OpenJDK 21 packages + local package built with pinned `fetch` downloads (Tomcat/WAR checksums), exploded WAR, shell-free runtime | `skywinone` |
 | Database needing entrypoint/CLI | `apko` + `melange`: Wolfi database packages + local package for upstream binaries/entrypoint | `postgres`, `mysql` |
+| Redis-compatible cache | `apko`: pinned Wolfi Valkey packages only, UID 999, shell-free | `valkey` for Argo CD |
 | Shell/CLI helper for init/bootstrap Jobs | Separate `apko` Wolfi image (do not add shells to shell-free runtime) | `lldaptools` for `lldap`, `db-tools` |
-| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex/Redis, k3s infrastructure |
+| Upstream platform/hardware image | Keep upstream image digest-pinned and document as exception | Ultrafeeder, Argo CD/Dex, k3s infrastructure |
 
 ### `scratch` rules
 
@@ -205,6 +207,14 @@ entrypoint:
   for Tomcat and the SkyWinOne WAR, then explodes the WAR and patches
   `server.xml`; runtime apko includes OpenJDK 21 headless + `coreutils`
   (needed for `/usr/bin/stat` in image tests).
+- `valkey` is a pure-Wolfi apko image (no `melange.yaml`, caller sets
+  `build_melange: false`, `version_source: static`, `static_version`):
+  pinned `valkey-9.0`/`valkey-9.0-cli` packages, UID/GID 999, `/data`, `/tmp`,
+  `/etc/localtime`, entrypoint `/usr/bin/valkey-server`, shell-free. Wolfi's
+  transitive `posix-libc-utils` dependency pulls `bash`; `apko.yaml` masks
+  `/usr/bin/bash` with a non-executable `empty-file` path, and the image test
+  verifies no executable `/bin/sh` or `/usr/bin/bash`. Redis-compatible
+  symlinks (`redis-server`, `redis-cli`) are retained for the Argo CD chart.
 - Verify every binary/plugin resolves shared libraries in the final image.
   Wolfi runtimes often lack `ldd`; use `LD_TRACE_LOADED_OBJECTS=1 <binary>` or
   test actually starting the project. Do not assume `ldd` is available.
@@ -243,7 +253,8 @@ These apply to every image built here:
 
 1. **Pinned origins:** pin `vars.upstream_image` by tag + digest in
    `apps/*/melange.yaml` (or pinned HTTP artifact URLs + checksums for
-   `skywinone`), pin every remaining Dockerfile `FROM` by digest (and
+   `skywinone`), pin exact Wolfi package versions in `apko.yaml` for pure-apko
+   images (`valkey`), pin every remaining Dockerfile `FROM` by digest (and
    the syntax directive), and pin melange versions (`MELANGE_VERSION`) and the
    apko SDK image digest (`APKO_IMAGE`) in workflow `env`, tracked by Renovate.
    Official actions (`chainguard-dev/actions/melange-build`,
@@ -280,7 +291,8 @@ Every `apps/<app>/scripts/image-tests/run.sh` must run in PR CI and verify at
 least:
 
 - `USER` is the expected numeric non-root user;
-- shell-free runtimes genuinely reject `/bin/sh` (when applicable);
+- shell-free runtimes genuinely reject executable shells (at least `/bin/sh`,
+  and `/usr/bin/bash` where a Wolfi dependency pulls bash);
 - the binary/entrypoint starts and reports the expected version;
 - required assets/entrypoints/templates are present (for example LLDAP
   `/app/app/index.html`; use `container export | tar -tf -` or another
@@ -295,16 +307,19 @@ locally) and must not require network access beyond the image itself.
 Workflow conventions:
 - apko/melange images use the reusable workflow
   `.github/workflows/apko-images.yml`; per-app workflows are thin callers passing
-  `app`, `image`, `test_tag`, optional `tag_suffix`/tools/version inputs
-  (`version_source: gitversion`, `supplier_version_var`, `gitversion_tag_prefix`)
-  and the `GCP_SA_KEY` secret. db-tools keeps a separate `lint` job before the
+  `app`, `image`, `test_tag`, optional `tag_suffix`/tools inputs,
+  `build_melange`, and version inputs (`version_source: gitversion|static`,
+  `supplier_version_var`, `gitversion_tag_prefix`, `static_version`) and the
+  `GCP_SA_KEY` secret. Pure-Wolfi apko images (`valkey`) set
+  `build_melange: false`; db-tools keeps a separate `lint` job before the
   caller build job. The reusable workflow holds the pinned
   `MELANGE_VERSION`/`APKO_IMAGE` env and official action steps:
-  `chainguard-dev/actions/melange-build` for the local signed APK repo,
-  `chainguard-images/actions/apko-build` + docker load/tag + image tests for
-  `image-check`, then `chainguard-images/actions/apko-publish` with GAR token
-  login, version annotation, `sbom-path`, `image-refs`, SBOM artifacts,
-  provenance/SBOM attestations and the GitHub release for non-PR runs.
+  `chainguard-dev/actions/melange-build` for the local signed APK repo (when
+  `build_melange` is true), `chainguard-images/actions/apko-build` + docker
+  load/tag + image tests for `image-check`, then
+  `chainguard-images/actions/apko-publish` with GAR token login, version
+  annotation, `sbom-path`, `image-refs`, SBOM artifacts, provenance/SBOM
+  attestations and the GitHub release for non-PR runs.
 - Dockerfile images: PR workflows build once with Buildx (`load: true`,
   `push: false`) and run image tests; `Build, Push, and Release` uses
   `platforms: linux/amd64`, `sbom: true`, `provenance: true`, and GAR
@@ -400,7 +415,8 @@ When adding a new image/app:
   ```
   LLDAP builds `apps/lldap/apko.yaml` → `lldap:test` and
   `apps/lldap/apko-tools.yaml` → `lldap-tools:test` from the same local package
-  repo.
+  repo. Pure-Wolfi apko images (e.g. `valkey`) skip `melange build` and
+  `--repository-append`/`--keyring-append`.
 - `CONTAINER_ENGINE=podman` is auto-detected by image tests when `docker` is
   absent.
 - `helm`, `kubectl`, `gcloud`, and `skopeo` are available locally. `kubectl`
@@ -433,9 +449,9 @@ When adding a new image/app:
 ## 9. Known Exceptions and Gotchas
 
 Intentional upstream-image exceptions are documented in
-`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack, Argo CD
-Dex/Redis managed by upstream chart, k3s infrastructure). The `busybox` init container in postgres/mysql charts is a
-pinned tiny chown helper.
+`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack, Argo
+CD/Dex managed by upstream chart, k3s infrastructure). The `busybox` init
+container in postgres/mysql charts is a pinned tiny chown helper.
 
 Lessons learned from real incidents:
 - Always copy **assets**, not just binaries, when rebasing upstream images

@@ -1,0 +1,60 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - ca-certificates-bundle
+    - tzdata
+    - valkey-9.0=9.0.4-r0
+    - valkey-9.0-cli=9.0.4-r0
+
+accounts:
+  groups:
+    - groupname: valkey
+      gid: 999
+  users:
+    - username: valkey
+      uid: 999
+      gid: 999
+      shell: /sbin/nologin
+      homedir: /data
+  run-as: "999:999"
+
+archs:
+  - x86_64
+
+environment:
+  HOME: /data
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  TZ: UTC
+
+paths:
+  - path: /data
+    type: directory
+    uid: 999
+    gid: 999
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+  # Wolfi valkey-9.0 depends on posix-libc-utils, which pulls bash. Mask the
+  # bash binary so the runtime stays shell-free.
+  - path: /usr/bin/bash
+    type: empty-file
+    uid: 0
+    gid: 0
+    permissions: 0o000
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /data
+
+entrypoint:
+  command: /usr/bin/valkey-server
