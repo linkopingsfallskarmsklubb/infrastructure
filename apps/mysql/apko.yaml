@@ -1,0 +1,117 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - bash
+    - bash-binsh
+    - bzip2
+    - ca-certificates-bundle
+    - coreutils
+    - cyrus-sasl-mit-libs
+    - findutils
+    - gawk
+    - grep
+    - gzip
+    - keyutils-libs
+    - krb5-libs
+    - libaio
+    - libcom_err
+    - libgcc
+    - libpcre2-8-0
+    - libselinux
+    - libssl3
+    - libstdc++
+    - libtirpc
+    - libudev
+    - libxcrypt2
+    - mysql-upstream
+    - ncurses
+    - openssl
+    - sed
+    - tzdata
+    - xz
+    - zstd
+
+accounts:
+  groups:
+    - groupname: mysql
+      gid: 999
+  users:
+    - username: mysql
+      uid: 999
+      gid: 999
+      shell: /bin/bash
+      homedir: /var/lib/mysql
+  run-as: "999:999"
+
+archs:
+  - x86_64
+
+environment:
+  HOME: /var/lib/mysql
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  MYSQL_MAJOR: "8.0"
+  MYSQL_VERSION: 8.0.46-1.el9
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  SSL_CERT_DIR: /etc/ssl/certs
+  TZ: UTC
+
+paths:
+  - path: /var/lib/mysql
+    type: directory
+    uid: 999
+    gid: 999
+    permissions: 0o755
+  - path: /var/lib/mysql-files
+    type: directory
+    uid: 999
+    gid: 999
+    permissions: 0o750
+  - path: /var/run/mysqld
+    type: directory
+    uid: 999
+    gid: 999
+    permissions: 0o755
+  - path: /var/log
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /var/log/mysqld.log
+    type: empty-file
+    uid: 999
+    gid: 999
+    permissions: 0o640
+  - path: /docker-entrypoint-initdb.d
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /etc/mysql/conf.d
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+
+volumes:
+  - /var/lib/mysql
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /
+
+entrypoint:
+  command: /usr/local/bin/docker-entrypoint.sh
+
+cmd: mysqld

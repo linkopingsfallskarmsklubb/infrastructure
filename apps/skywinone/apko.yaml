@@ -1,0 +1,83 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - ca-certificates-bundle
+    - coreutils
+    - openjdk-21-default-jvm-headless
+    - openjdk-21-jre-headless
+    - skywinone
+    - tzdata
+
+accounts:
+  groups:
+    - groupname: appuser
+      gid: 10001
+  users:
+    - username: appuser
+      uid: 10001
+      gid: 10001
+      shell: /sbin/nologin
+      homedir: /tmp
+  run-as: "10001:10001"
+
+archs:
+  - x86_64
+
+environment:
+  JAVA_HOME: /usr/lib/jvm/default-jvm
+  CATALINA_HOME: /opt/tomcat
+  CATALINA_BASE: /opt/tomcat
+  HOME: /tmp
+  LANG: C.UTF-8
+
+paths:
+  - path: /opt/tomcat/logs
+    type: directory
+    uid: 10001
+    gid: 10001
+    permissions: 0o755
+  - path: /opt/tomcat/temp
+    type: directory
+    uid: 10001
+    gid: 10001
+    permissions: 0o755
+  - path: /opt/tomcat/work
+    type: directory
+    uid: 10001
+    gid: 10001
+    permissions: 0o755
+  - path: /var/log/skywin
+    type: directory
+    uid: 10001
+    gid: 10001
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /opt/tomcat
+
+entrypoint:
+  command: >-
+    /usr/bin/java -XX:MaxRAMPercentage=75.0 -Djava.awt.headless=true
+    -Dfile.encoding=UTF-8
+    -Djava.util.logging.config.file=/opt/tomcat/conf/logging.properties
+    -Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager
+    -Djdk.tls.ephemeralDHKeySize=2048
+    -Djava.protocol.handler.pkgs=org.apache.catalina.webresources
+    -Dorg.apache.catalina.security.SecurityListener.UMASK=0027
+    -Dcatalina.base=/opt/tomcat -Dcatalina.home=/opt/tomcat
+    -Djava.io.tmpdir=/opt/tomcat/temp
+    -classpath /opt/tomcat/bin/bootstrap.jar:/opt/tomcat/bin/tomcat-juli.jar
+    org.apache.catalina.startup.Bootstrap start

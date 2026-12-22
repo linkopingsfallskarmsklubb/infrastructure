@@ -1,0 +1,63 @@
+package:
+  name: db-tools
+  # Wrapper package version; image/release tags come from GitVersion.
+  version: 1.0.0
+  epoch: 0
+  description: LFK database tooling helper image
+  copyright:
+    - license: GPL-2.0-only
+
+vars:
+  upstream_image: docker.io/library/mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      set -eux
+      mkdir -p /tmp/upstream \
+        "${{targets.destdir}}/opt/mysql/bin" \
+        "${{targets.destdir}}/opt/mysql/lib" \
+        "${{targets.destdir}}/usr/local/bin" \
+        "${{targets.destdir}}/usr/src/scripts"
+      crane export "${{vars.upstream_image}}" - | tar -x -C /tmp/upstream \
+        usr/bin/mysql \
+        usr/bin/mysqldump \
+        usr/lib64/libncurses.so.6 \
+        usr/lib64/libncurses.so.6.2 \
+        usr/lib64/libtinfo.so.6 \
+        usr/lib64/libtinfo.so.6.2
+      cp -a /tmp/upstream/usr/bin/mysql /tmp/upstream/usr/bin/mysqldump \
+        "${{targets.destdir}}/opt/mysql/bin/"
+      cp -a /tmp/upstream/usr/lib64/libncurses.so.6 \
+        /tmp/upstream/usr/lib64/libncurses.so.6.2 \
+        /tmp/upstream/usr/lib64/libtinfo.so.6 \
+        /tmp/upstream/usr/lib64/libtinfo.so.6.2 \
+        "${{targets.destdir}}/opt/mysql/lib/"
+      chmod 0555 \
+        "${{targets.destdir}}/opt/mysql/bin/mysql" \
+        "${{targets.destdir}}/opt/mysql/bin/mysqldump"
+      printf '%s\n' \
+        '#!/bin/sh' \
+        'export LD_LIBRARY_PATH=/opt/mysql/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}' \
+        'exec /opt/mysql/bin/mysql "$@"' \
+        > "${{targets.destdir}}/usr/local/bin/mysql"
+      printf '%s\n' \
+        '#!/bin/sh' \
+        'export LD_LIBRARY_PATH=/opt/mysql/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}' \
+        'exec /opt/mysql/bin/mysqldump "$@"' \
+        > "${{targets.destdir}}/usr/local/bin/mysqldump"
+      chmod 0555 \
+        "${{targets.destdir}}/usr/local/bin/mysql" \
+        "${{targets.destdir}}/usr/local/bin/mysqldump"
+      cp -a apps/db-tools/scripts/. "${{targets.destdir}}/usr/src/scripts/"
+      chmod 0555 "${{targets.destdir}}/usr/src/scripts/"*.sh
+      rm -rf /tmp/upstream

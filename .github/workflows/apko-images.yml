@@ -20,6 +20,21 @@ on:
         type: string
         default: ""
         description: Optional suffix replacing the upstream tag suffix (e.g. wolfi for 17.10-alpine3.22 -> 17.10-wolfi)
+      version_source:
+        required: false
+        type: string
+        default: upstream
+        description: Version source - upstream (melange upstream_image) or gitversion (apps/<app>/GitVersion.yml)
+      supplier_version_var:
+        required: false
+        type: string
+        default: ""
+        description: Optional melange package field used as supplier version prefix for GitVersion tags (e.g. version for skywinone)
+      gitversion_tag_prefix:
+        required: false
+        type: boolean
+        default: false
+        description: Compute GitVersion tag prefix from previous <app>/* release tags
       tools_image:
         required: false
         type: string
@@ -123,23 +138,80 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extract Upstream Version
-        id: upstream
+      - name: Determine GitVersion Tag Prefix
+        if: inputs.gitversion_tag_prefix
+        id: prefix
         env:
           APP: ${{ inputs.app }}
-          TAG_SUFFIX: ${{ inputs.tag_suffix }}
         run: |
           set -euo pipefail
-          image_ref=$(sed -n 's/^  upstream_image: //p' "apps/${APP}/melange.yaml")
-          base=$(printf '%s\n' "$image_ref" | sed -E 's#.*/([^/:]+):([^@[:space:]]+)@sha256:.*#\2#')
-          if [ -n "${TAG_SUFFIX}" ]; then
-            tag="${base%%-*}-${TAG_SUFFIX}"
-          else
-            tag="$base"
+          LAST_TAG=$(git tag -l "${APP}/*" --sort=-v:refname | grep -E "${APP}/.*-0\.[0-9]+\.[0-9]+" | head -n 1 || true)
+          if [ -z "$LAST_TAG" ]; then
+            LAST_TAG=$(git tag -l "${APP}/*" --sort=-v:refname | head -n 1 || true)
           fi
-          test -n "$tag"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "timestamp=$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_OUTPUT"
+          if [ -z "$LAST_TAG" ]; then
+            prefix="${APP}/0.0.0-"
+          else
+            LAST_SUPPLIER=$(echo "$LAST_TAG" | cut -d'/' -f2 | cut -d'-' -f1)
+            prefix="${APP}/${LAST_SUPPLIER}-"
+          fi
+          echo "prefix=${prefix}" >> "$GITHUB_OUTPUT"
+
+      - name: Install GitVersion
+        if: inputs.version_source == 'gitversion'
+        uses: gittools/actions/gitversion/setup@v5.0.0
+        with:
+          versionSpec: "7.0.x"
+
+      - name: Determine GitVersion
+        if: inputs.version_source == 'gitversion'
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@v5.0.0
+        with:
+          configFilePath: apps/${{ inputs.app }}/GitVersion.yml
+          additionalArguments: ${{ inputs.gitversion_tag_prefix && format('--override-config calculation.tag-prefix={0}', steps.prefix.outputs.prefix) || '' }}
+
+      - name: Determine Version
+        id: version
+        env:
+          APP: ${{ inputs.app }}
+          VERSION_SOURCE: ${{ inputs.version_source }}
+          TAG_SUFFIX: ${{ inputs.tag_suffix }}
+          SUPPLIER_VERSION_VAR: ${{ inputs.supplier_version_var }}
+          GITVERSION: ${{ steps.gitversion.outputs.majorMinorPatch }}
+        run: |
+          set -euo pipefail
+          timestamp=$(date -u +'%Y%m%d%H%M%S')
+          if [ "${VERSION_SOURCE}" = "gitversion" ]; then
+            tag="${GITVERSION}"
+            test -n "$tag"
+            if [ -n "${SUPPLIER_VERSION_VAR}" ]; then
+              supplier=$(sed -n "s/^  ${SUPPLIER_VERSION_VAR}: //p" "apps/${APP}/melange.yaml" | head -n 1)
+              test -n "$supplier"
+              tag="${supplier}-${tag}"
+            fi
+            release_tag="${APP}/${tag}"
+            release_name="${APP} ${tag}"
+          elif [ "${VERSION_SOURCE}" != "upstream" ]; then
+            echo "ERROR: unsupported version_source: ${VERSION_SOURCE}" >&2
+            exit 1
+          else
+            image_ref=$(sed -n 's/^  upstream_image: //p' "apps/${APP}/melange.yaml")
+            base=$(printf '%s\n' "$image_ref" | sed -E 's#.*/([^/:]+):([^@[:space:]]+)@sha256:.*#\2#')
+            if [ -n "${TAG_SUFFIX}" ]; then
+              tag="${base%%-*}-${TAG_SUFFIX}"
+            else
+              tag="$base"
+            fi
+            test -n "$tag"
+            release_tag="${APP}/${tag}-${timestamp}"
+            release_name="${APP} ${tag}-${timestamp}"
+          fi
+          {
+            echo "tag=$tag"
+            echo "release_tag=$release_tag"
+            echo "release_name=$release_name"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build local APK package
         uses: chainguard-dev/actions/melange-build@v1.8.7
@@ -180,11 +252,11 @@ jobs:
         with:
           apko-image: ${{ env.APKO_IMAGE }}
           config: apps/${{ inputs.app }}/apko.yaml
-          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/${{ inputs.image }}:${{ steps.upstream.outputs.tag }}
+          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/${{ inputs.image }}:${{ steps.version.outputs.tag }}
           archs: x86_64
           repository-append: ${{ github.workspace }}/packages
           keyring-append: ${{ github.workspace }}/melange.rsa.pub
-          annotations: org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}
+          annotations: org.opencontainers.image.version:${{ steps.version.outputs.tag }}
           sbom-path: ${{ github.workspace }}/sbom/primary
           image_refs: ${{ github.workspace }}/image-refs-primary.txt
           generic-user: oauth2accesstoken
@@ -203,11 +275,11 @@ jobs:
         with:
           apko-image: ${{ env.APKO_IMAGE }}
           config: ${{ inputs.tools_apko_config }}
-          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/${{ inputs.tools_image }}:${{ steps.upstream.outputs.tag }}
+          tag: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/${{ inputs.tools_image }}:${{ steps.version.outputs.tag }}
           archs: x86_64
           repository-append: ${{ github.workspace }}/packages
           keyring-append: ${{ github.workspace }}/melange.rsa.pub
-          annotations: org.opencontainers.image.version:${{ steps.upstream.outputs.tag }}
+          annotations: org.opencontainers.image.version:${{ steps.version.outputs.tag }}
           sbom-path: ${{ github.workspace }}/sbom/tools
           image_refs: ${{ github.workspace }}/image-refs-tools.txt
           generic-user: oauth2accesstoken
@@ -267,8 +339,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ inputs.app }}/${{ steps.upstream.outputs.tag }}-${{ steps.upstream.outputs.timestamp }}
-          name: ${{ inputs.app }} ${{ steps.upstream.outputs.tag }}-${{ steps.upstream.outputs.timestamp }}
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          name: ${{ steps.version.outputs.release_name }}
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
