@@ -223,7 +223,7 @@ entrypoint:
   and tzdata. Shell is required (repo-server `copyutil` runs `sh -c`, wrappers
   are `/bin/sh`); UID/GID 999, `/home/argocd`, `/app/config/...`,
   `/etc/ssh/ssh_known_hosts` symlink, entrypoint `/usr/bin/tini --`. The same
-  image is intended for Argo CD Dex via the chart's `dex.image` override.
+  image serves Argo CD Dex via the chart's `dex.image` override.
 - Verify every binary/plugin resolves shared libraries in the final image.
   Wolfi runtimes often lack `ldd`; use `LD_TRACE_LOADED_OBJECTS=1 <binary>` or
   test actually starting the project. Do not assume `ldd` is available.
@@ -458,9 +458,10 @@ When adding a new image/app:
 ## 9. Known Exceptions and Gotchas
 
 Intentional upstream-image exceptions are documented in
-`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack,
-upstream-managed Argo CD chart/config, k3s infrastructure). The `busybox` init
-container in postgres/mysql charts is a pinned tiny chown helper.
+`docs/wolfi-images.md` (ADS-B Ultrafeeder hardware/privileged stack, k3s
+infrastructure; Argo CD's Helm chart remains upstream-managed while its
+component images are local `argocd`/`valkey`). The `busybox` init container in
+postgres/mysql charts is a pinned tiny chown helper.
 
 Lessons learned from real incidents:
 - Always copy **assets**, not just binaries, when rebasing upstream images

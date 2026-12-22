@@ -23,7 +23,7 @@ For step-by-step recipes on choosing and building a runtime see
 | `weather` | `apps/weather` | Dockerfile | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
 | `skywinone` | `apps/skywinone` | apko+melange | Wolfi OpenJDK 21 + Tomcat 10 | Pinned Tomcat/WAR downloads with checksums, exploded WAR, shell-free |
 | `external-secrets` | `apps/external-secrets` | apko+melange | Minimal Wolfi/static Go | Upstream binary packaged from pinned image, shell-free |
-| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD + bundled Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, intended for Argo CD/Dex |
+| `argocd` | `apps/argocd` | apko+melange | Wolfi glibc rootfs | Argo CD + bundled Helm/Kustomize/git-lfs, UID 999, shell/git retained for repo-server, used for Argo CD/Dex |
 | `db-tools` | `apps/db-tools` | apko+melange | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries + scripts |
 | `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | Dockerfile | `scratch`, static musl | Shell-free |
 | `authelia` | `apps/authelia` | apko+melange | Wolfi glibc rootfs | Upstream binary packaged from pinned image, shell-free |
@@ -65,6 +65,10 @@ Pure apko images consume the Wolfi repository directly. No `apk add` shell
 steps or manual cache/shell cleanup are required. Image SBOMs are emitted by
 `apko`, uploaded as workflow artifacts, and attested to the published image;
 per-package SBOMs are also stored in `/var/lib/db/sbom` inside the image.
+
+Argo CD's Helm chart/config structure remains upstream-managed and tracked by
+Renovate; its application/Dex image is the local `argocd` image and its cache
+uses the local `valkey` image.
 
 Remaining images (`ellen`, `weather`) and images in separate repositories
 keep Dockerfiles. They use pinned Chainguard Python/Node images or Rust build
@@ -112,10 +116,6 @@ These images are not rebased onto Wolfi:
 - **ADS-B Ultrafeeder** (`ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder`):
   requires privileged RTL-SDR USB access and ships an upstream s6/readsb/dump1090/nginx
   stack that is not practical to rebase.
-- **Argo CD platform** (`argo-cd` Helm chart): chart/config structure is
-  upstream-managed and tracked by Renovate. The ephemeral cache uses the local
-  `valkey` image; the Argo CD/Dex application image is built locally as
-  `argocd` (chart wiring follows).
 - **k3s cluster infrastructure** (Traefik, CoreDNS, local-path-provisioner,
   metrics-server, svclb): managed by k3s itself.
 
