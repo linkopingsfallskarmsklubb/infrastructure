@@ -15,7 +15,8 @@ repository.
 | Path | Purpose |
 |---|---|
 | `apps/<name>/` | Build sources for images built in this repo: `melange.yaml` + `apko*.yaml` for apko/melange wrapper images, or `Dockerfile` + `.dockerignore` for Dockerfile images; `scripts/image-tests/run.sh`; `GitVersion.yml` for internal apps. |
-| `.github/workflows/<app>.yml` | Per-app CI: PR build + image test, and on `main` build, push to Google Artifact Registry (GAR) and create a GitHub release. `infra-tag.yml` creates `infra/X.Y.Z` releases. |
+| `.github/workflows/<app>.yml` | Per-app CI entrypoint: path-filtered triggers/callers for app workflows. apko/melange apps are thin callers of `.github/workflows/apko-images.yml`; Dockerfile apps keep full jobs. `infra-tag.yml` creates `infra/X.Y.Z` releases. |
+| `.github/workflows/apko-images.yml` | Reusable workflow (`workflow_call`) for apko/melange wrapper images: package build, image check, GAR publish, SBOM/provenance attestations and GitHub release. Holds shared `MELANGE_VERSION`/`APKO_IMAGE` pins. |
 | `charts/<name>/` | Helm charts deployed by Argo CD. Runtime images are pinned by digest in `values.yaml` (and `toolsImage` for helpers). |
 | `clusters/development/` | Development environment; manifests track `HEAD` of `main`. |
 | `clusters/cloud/` | Cloud environment; `manifests/values.yaml` pins `revision: infra/X.Y.Z`. |
@@ -268,15 +269,16 @@ Tests accept `CONTAINER_ENGINE` (`docker` in GitHub Actions, rootless `podman`
 locally) and must not require network access beyond the image itself.
 
 Workflow conventions:
-- apko/melange wrapper images: PR/image-check installs pinned tools via
-  `chainguard-dev/actions/melange-build` (pinned action ref + `MELANGE_VERSION`)
-  builds a local signed APK repo; `chainguard-images/actions/apko-build`
-  builds the test image; the workflow loads/tags it and runs the image tests.
-  Non-PR build-and-release rebuilds the package, uses
-  `chainguard-images/actions/apko-publish` with GAR token login, version
-  annotation, `sbom-path`, and `image-refs`, uploads SBOMs, attests provenance
-  and SBOM (`actions/attest-build-provenance` / `actions/attest`), then creates
-  the release.
+- apko/melange wrapper images use the reusable workflow
+  `.github/workflows/apko-images.yml`; per-app workflows are thin callers passing
+  `app`, `image`, `test_tag`, optional `tag_suffix`/tools inputs and the
+  `GCP_SA_KEY` secret. The reusable workflow holds the pinned
+  `MELANGE_VERSION`/`APKO_IMAGE` env and official action steps:
+  `chainguard-dev/actions/melange-build` for the local signed APK repo,
+  `chainguard-images/actions/apko-build` + docker load/tag + image tests for
+  `image-check`, then `chainguard-images/actions/apko-publish` with GAR token
+  login, version annotation, `sbom-path`, `image-refs`, SBOM artifacts,
+  provenance/SBOM attestations and the GitHub release for non-PR runs.
 - Dockerfile images: PR workflows build once with Buildx (`load: true`,
   `push: false`) and run image tests; `Build, Push, and Release` uses
   `platforms: linux/amd64`, `sbom: true`, `provenance: true`, and GAR

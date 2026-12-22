@@ -49,7 +49,8 @@ apps/<app>/
 ├── apko.yaml                   # runtime image config
 ├── apko-tools.yaml             # optional helper image config (lldap)
 └── scripts/image-tests/run.sh
-.github/workflows/<app>.yml
+.github/workflows/<app>.yml   # thin caller: triggers + with/secrets
+.github/workflows/apko-images.yml  # shared reusable workflow
 charts/<app>/values.yaml
 charts/<app>/templates/...
 docs/wolfi-images.md            # update image inventory
@@ -356,46 +357,51 @@ follow-up stage.
 
 ## 5. Workflow Pattern
 
-Per-app workflow `.github/workflows/<app>.yml`:
+**apko/melange wrapper images** use a shared reusable workflow
+`.github/workflows/apko-images.yml` (`on: workflow_call`). Per-app workflows
+(`authelia.yml`, `external-secrets.yml`, `lldap.yml`, `postgres.yml`) are thin
+callers with path-filtered triggers, concurrency, job permissions and the
+`with` inputs (`app`, `image`, `test_tag`, optional `tag_suffix`/tools inputs);
+they pass `GCP_SA_KEY` explicitly.
 
-- Triggers on pushes to `main`, PRs and `workflow_dispatch` for
-  `apps/<app>/**` and the workflow file; uses a `concurrency` group.
-- **apko/melange wrapper images** (currently `authelia`, `external-secrets`,
-  `lldap`, `lldaptools`, `postgres`):
-  - `image-check` (all events): build the local signed APK package(s) with
-    official `chainguard-dev/actions/melange-build` (`sign-with-temporary-key:
-    true`, pinned `version` from `env.MELANGE_VERSION`), build the test image
-    with `chainguard-images/actions/apko-build` (pinned `apko-image` digest
-    from `env.APKO_IMAGE`), load/tag `output.tar`, and run
-    `scripts/image-tests/run.sh` with the test tag. LLDAP builds/loads both
-    `apko.yaml` (runtime) and `apko-tools.yaml` (tools). The local APK repo and
-    signing key live in the workspace because the apko actions run in
-    containers that mount the workspace.
-  - `build-and-release` (not PRs): extract the upstream tag from
-    `vars.upstream_image` in `apps/<app>/melange.yaml` (postgres maps
-    `17.10-alpine3.22` → `17.10-wolfi`), rebuild the local package, authenticate
-    to GCP with `GCP_SA_KEY`, get a GAR access token (`oauth2accesstoken`),
-    log in to Docker for the attestation actions, and use
-    `chainguard-images/actions/apko-publish` with `generic-user`/`generic-pass`
-    GAR credentials, `--arch x86_64`, version annotation, `sbom-path`, and
-    `image_refs`. Upload the emitted SBOMs as workflow artifacts, attest
-    provenance (SLSA) and SBOM to the published image with
-    `actions/attest-build-provenance` / `actions/attest`, then create the
-    GitHub release.
-  - Wrapper workflows do not use GitVersion. Release tags/names use
-    `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
-    `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC), e.g.
-    `authelia/4.39.28-20261218144100`; container image tags remain the upstream
-    versions.
-- **Dockerfile images** (`ellen`, `weather`, `skywinone`, `mysql`, `db-tools`):
-  - `image-check` uses Buildx (`load: true`, `push: false`) and runs the image
-    tests.
-  - `build-and-release` authenticates to GCP, configures Docker for GAR,
-    builds/pushes with `platforms: linux/amd64`, `sbom: true`,
-    `provenance: true`, then creates the GitHub release.
-  - Internal apps run GitVersion (`gittools/actions@v5.0.0`, `versionSpec:
-    "7.0.x"`, `configFilePath: apps/<app>/GitVersion.yml`); wrapper Dockerfile
-    apps extract the upstream version from their `FROM` line.
+The reusable workflow holds the shared `MELANGE_VERSION` and `APKO_IMAGE` env
+pins (Renovate tracks them once) and the common job logic:
+
+- `image-check` (all events): `chainguard-dev/actions/melange-build`
+  (`sign-with-temporary-key: true`, pinned `version` from `env.MELANGE_VERSION`)
+  builds the local signed APK repo; `chainguard-images/actions/apko-build`
+  (pinned `apko-image` digest from `env.APKO_IMAGE`) builds `output.tar`;
+  the workflow loads/tags it and runs `apps/<app>/scripts/image-tests/run.sh`.
+  LLDAP sets `tools_image`/`tools_apko_config`/`tools_test_tag` to build/load
+  the helper image too. Local APK repo and signing key live in the workspace
+  because the apko actions run in containers that mount the workspace.
+- `build-and-release` (not PRs): extracts the upstream tag from
+  `vars.upstream_image` in `apps/<app>/melange.yaml` (postgres passes
+  `tag_suffix: wolfi` to map `17.10-alpine3.22` → `17.10-wolfi`), rebuilds the
+  package, authenticates to GCP with `GCP_SA_KEY`, gets a GAR access token
+  (`oauth2accesstoken`), logs in to Docker for attestations, and uses
+  `chainguard-images/actions/apko-publish` with `generic-user`/`generic-pass`
+  GAR credentials, `--arch x86_64`, version annotation, `sbom-path`, and
+  `image_refs` (twice when tools image is configured). Uploads SBOMs as
+  workflow artifacts, attests provenance and SBOM to the published image(s)
+  with `actions/attest-build-provenance` / `actions/attest`, then creates the
+  GitHub release.
+- Wrapper workflows do not use GitVersion. Release tags/names use
+  `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
+  `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC), e.g.
+  `authelia/4.39.28-20261218144100`; container image tags remain the upstream
+  versions.
+
+**Dockerfile images** (`ellen`, `weather`, `skywinone`, `mysql`, `db-tools`)
+keep per-app workflows with full jobs:
+- `image-check` uses Buildx (`load: true`, `push: false`) and runs the image
+  tests.
+- `build-and-release` authenticates to GCP, configures Docker for GAR,
+  builds/pushes with `platforms: linux/amd64`, `sbom: true`,
+  `provenance: true`, then creates the GitHub release.
+- Internal apps run GitVersion (`gittools/actions@v5.0.0`, `versionSpec:
+  "7.0.x"`, `configFilePath: apps/<app>/GitVersion.yml`); wrapper Dockerfile
+  apps extract the upstream version from their `FROM` line.
 - Never push `:latest`; pin chart values by digest.
 
 ## 6. Wiring into Helm Charts
