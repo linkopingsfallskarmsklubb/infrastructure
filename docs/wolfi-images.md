@@ -46,10 +46,12 @@ Migrated wrapper images (`authelia`, `external-secrets`, `lldap`/`lldaptools`,
   subpackages (e.g. `lldap-config`).
 - `apps/<app>/apko.yaml` (and `apko-tools.yaml` for LLDAP): declares packages,
   accounts, paths/permissions, environment, entrypoint/cmd, and annotations.
-- Workflows use official `chainguard-dev/actions/melange-build` and
+- `.github/workflows/apko-images.yml` is a reusable workflow (`workflow_call`)
+  shared by thin per-app caller workflows; it uses official
+  `chainguard-dev/actions/melange-build` and
   `chainguard-images/actions/apko-build` / `apko-publish` actions, with
-  `MELANGE_VERSION` and `APKO_IMAGE` (SDK image digest) pinned in workflow
-  `env` and tracked by Renovate alongside action refs.
+  `MELANGE_VERSION` and `APKO_IMAGE` (SDK image digest) pinned in its `env`
+  and tracked by Renovate alongside action refs.
 
 `melange` produces a local signed APK repository for each workflow run; `apko`
 consumes it together with the Wolfi repository. No `apk add` shell steps or
