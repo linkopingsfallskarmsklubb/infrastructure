@@ -1,0 +1,26 @@
+package:
+  name: external-secrets
+  version: 3.0.0
+  epoch: 0
+  description: External Secrets Operator
+  copyright:
+    - license: Apache-2.0
+
+vars:
+  upstream_image: ghcr.io/external-secrets/external-secrets:v3.0.0@sha256:2400b8eb28f4e58ddfba772facbe46bb8cffd0dae3c8d66a75bfe8744d1c2069
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      mkdir -p "${{targets.destdir}}/usr/bin"
+      crane export "${{vars.upstream_image}}" - | tar -x -C "${{targets.destdir}}" usr/bin/external-secrets
+      chmod 0555 "${{targets.destdir}}/usr/bin/external-secrets"

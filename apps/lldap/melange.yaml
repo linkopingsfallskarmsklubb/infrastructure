@@ -1,0 +1,39 @@
+package:
+  name: lldap
+  version: 0.6.4
+  epoch: 0
+  description: Lightweight LDAP server
+  copyright:
+    - license: MIT
+
+vars:
+  upstream_image: docker.io/lldap/lldap:v0.6.4@sha256:e788c81d3533c9af927d0ec077103f36c298b542223366da965d39ad3af89703
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      mkdir -p "${{targets.destdir}}/app"
+      crane export "${{vars.upstream_image}}" - | tar -x -C "${{targets.destdir}}" \
+        app/lldap \
+        app/app \
+        app/lldap_config.docker_template.toml
+      chmod 0555 "${{targets.destdir}}/app/lldap"
+      chmod 0444 "${{targets.destdir}}/app/lldap_config.docker_template.toml"
+
+subpackages:
+  - name: lldap-config
+    description: LLDAP configuration template
+    pipeline:
+      - runs: |
+          mkdir -p "${{targets.contextdir}}/app"
+          mv "${{targets.destdir}}/app/lldap_config.docker_template.toml" \
+            "${{targets.contextdir}}/app/lldap_config.docker_template.toml"

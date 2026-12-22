@@ -1,45 +1,73 @@
 # Wolfi / hardened application images
 
 First-party application and database images are built in this repository from
-Chainguard Wolfi bases and published to Google Artifact Registry under
+Chainguard Wolfi packages and published to Google Artifact Registry under
 `europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker`. Deployments consume images
 by digest (`repository@sha256:...`); tags are informational only.
+
+Images marked `apko+melange` are assembled with `apko` and package pinned
+upstream artifacts with `melange`; images marked `Dockerfile` still use
+multi-stage Docker builds. Both paths run the same per-app image tests.
 
 For step-by-step recipes on choosing and building a runtime see
 [`docs/packaging-applications.md`](./packaging-applications.md).
 
 ## Images
 
-| Image | Source | Runtime | Notes |
-|---|---|---|---|
-| `insidan-api` | `linkopingsfallskarmsklubb/insidan-api` | `scratch`, static musl | Shell-free |
-| `insidan-web` | `linkopingsfallskarmsklubb/insidan-web` | Wolfi `nodejs-26` rootfs | Shell-free |
-| `ellen` | `apps/ellen` | Chainguard Python (Wolfi) | Shell-free |
-| `weather` | `apps/weather` | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
-| `skywinone` | `apps/skywinone` | Wolfi OpenJDK 21 + Tomcat 10 | Exploded WAR, shell-free |
-| `external-secrets` | `apps/external-secrets` | `scratch`, static Go | Upstream operator binary copied from pinned image, shell-free |
-| `db-tools` | `apps/db-tools` | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries |
-| `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | `scratch`, static musl | Shell-free |
-| `authelia` | `apps/authelia` | Wolfi glibc rootfs | Upstream binary copied from pinned image, shell-free |
-| `lldap` | `apps/lldap` | `scratch` | Upstream static-pie binary + `/app/app` front-end assets, shell-free |
-| `lldaptools` | `apps/lldap` | Wolfi rootfs | Helper image for the chart's init container and bootstrap Job |
-| `postgres` | `apps/postgres` | Wolfi rootfs | PostgreSQL 17.10, UID 70, `en_US.utf8` locale |
-| `mysql` | `apps/mysql` | Wolfi rootfs | MySQL 8.0.46 server/client binaries on Wolfi runtime libraries, UID 999 |
+| Image | Source | Build | Runtime | Notes |
+|---|---|---|---|---|
+| `insidan-api` | `linkopingsfallskarmsklubb/insidan-api` | Dockerfile | `scratch`, static musl | Shell-free |
+| `insidan-web` | `linkopingsfallskarmsklubb/insidan-web` | Dockerfile | Wolfi `nodejs-26` rootfs | Shell-free |
+| `ellen` | `apps/ellen` | Dockerfile | Chainguard Python (Wolfi) | Shell-free |
+| `weather` | `apps/weather` | Dockerfile | Chainguard Python (Wolfi) | Includes Python `tzdata` for `ZoneInfo` |
+| `skywinone` | `apps/skywinone` | Dockerfile | Wolfi OpenJDK 21 + Tomcat 10 | Exploded WAR, shell-free |
+| `external-secrets` | `apps/external-secrets` | apko+melange | Minimal Wolfi/static Go | Upstream binary packaged from pinned image, shell-free |
+| `db-tools` | `apps/db-tools` | Dockerfile | Wolfi rootfs | PostgreSQL 17 client + MySQL 8.0 client binaries |
+| `adsb-state-events` | `linkopingsfallskarmsklubb/adsb-state-events` | Dockerfile | `scratch`, static musl | Shell-free |
+| `authelia` | `apps/authelia` | apko+melange | Wolfi glibc rootfs | Upstream binary packaged from pinned image, shell-free |
+| `lldap` | `apps/lldap` | apko+melange | Minimal Wolfi/static-pie | Upstream binary + `/app/app` front-end assets, shell-free |
+| `lldaptools` | `apps/lldap` | apko | Wolfi rootfs | Helper image for the chart's init container and bootstrap Job |
+| `postgres` | `apps/postgres` | apko+melange | Wolfi rootfs | PostgreSQL 17.10, UID 70, `en_US.utf8` locale |
+| `mysql` | `apps/mysql` | Dockerfile | Wolfi rootfs | MySQL 8.0.46 server/client binaries on Wolfi runtime libraries, UID 999 |
 
 All images in this table are built and pushed by per-app workflows in
-`.github/workflows/` with SBOM and provenance enabled. Renovate tracks image
-digests (via `renovate.json` custom managers for chart values) and upstream
-base-image digests in Dockerfiles.
+`.github/workflows/` with SBOM generation and provenance attestations. Renovate
+tracks image digests (via `renovate.json` custom managers for chart values and
+`upstream_image` pins in `apps/*/melange.yaml`) and upstream base-image digests
+in remaining Dockerfiles.
+
+## apko / melange builds
+
+Migrated wrapper images (`authelia`, `external-secrets`, `lldap`/`lldaptools`,
+`postgres`) use:
+
+- `apps/<app>/melange.yaml`: builds a local package that fetches pinned
+  upstream files from an OCI image by digest (`crane export`), plus any
+  subpackages (e.g. `lldap-config`).
+- `apps/<app>/apko.yaml` (and `apko-tools.yaml` for LLDAP): declares packages,
+  accounts, paths/permissions, environment, entrypoint/cmd, and annotations.
+- `.github/actions/setup-apko-melange`: installs pinned `apko` and `melange`
+  binaries with checksum verification.
+
+`melange` produces a local signed APK repository for each workflow run; `apko`
+consumes it together with the Wolfi repository. No `apk add` shell steps or
+manual cache/shell cleanup are required. Image SBOMs are emitted by `apko`,
+uploaded as workflow artifacts, and attested to the published image; per-package
+SBOMs are also stored in `/var/lib/db/sbom` inside the image.
+
+Remaining images (`ellen`, `weather`, `skywinone`, `mysql`, `db-tools`) and
+images in separate repositories keep Dockerfiles. MySQL/db-tools and skywinone
+are candidates for a follow-up migration stage.
 
 ## Packaging guide
 
 See [`docs/packaging-applications.md`](./packaging-applications.md) for the
 runtime decision matrix and recipes for:
 
-- static Rust/Go binaries on `scratch`;
+- static Rust/Go binaries on minimal/`scratch` runtimes;
+- apko + melange wrapper images (pinned upstream files packaged as APKs);
 - Python `uv` apps on Chainguard Python;
 - Java/Tomcat exploded WAR images;
-- rebased upstream glibc and static binaries on Wolfi/`scratch`;
 - helper images for chart init/bootstrap tooling;
 - PostgreSQL/MySQL binary rebases and compatibility tests.
 

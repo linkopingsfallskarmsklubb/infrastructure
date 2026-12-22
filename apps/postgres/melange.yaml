@@ -1,0 +1,26 @@
+package:
+  name: postgres-entrypoint
+  version: 17.10
+  epoch: 0
+  description: PostgreSQL container entrypoint script
+  copyright:
+    - license: PostgreSQL
+
+vars:
+  upstream_image: docker.io/library/postgres:17.10-alpine3.22@sha256:b02d9b5bcf608c2719da32cdabee274a33841202487fd5dc9b065b63f886753f
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      mkdir -p "${{targets.destdir}}/usr/local/bin"
+      crane export "${{vars.upstream_image}}" - | tar -x -C "${{targets.destdir}}" usr/local/bin/docker-entrypoint.sh
+      chmod 0555 "${{targets.destdir}}/usr/local/bin/docker-entrypoint.sh"

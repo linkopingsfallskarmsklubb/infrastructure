@@ -1,0 +1,93 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - bash
+    - bash-binsh
+    - ca-certificates-bundle
+    - coreutils
+    - findutils
+    - gawk
+    - glibc-locale-en
+    - grep
+    - gzip
+    - postgres-entrypoint
+    - postgresql-17
+    - postgresql-17-client
+    - postgresql-17-contrib
+    - procps
+    - sed
+    - tzdata
+    - xz
+    - zstd
+
+accounts:
+  groups:
+    - groupname: postgres
+      gid: 70
+  users:
+    - username: postgres
+      uid: 70
+      gid: 70
+      shell: /bin/bash
+      homedir: /var/lib/postgresql
+  run-as: "70:70"
+
+archs:
+  - x86_64
+
+environment:
+  HOME: /var/lib/postgresql
+  LANG: en_US.utf8
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  PG_MAJOR: "17"
+  PG_VERSION: "17.10"
+  PGDATA: /var/lib/postgresql/data
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  SSL_CERT_DIR: /etc/ssl/certs
+  TZ: UTC
+
+paths:
+  - path: /var/lib/postgresql
+    type: directory
+    uid: 70
+    gid: 70
+    permissions: 0o755
+  - path: /var/lib/postgresql/data
+    type: directory
+    uid: 70
+    gid: 70
+    permissions: 0o700
+  - path: /var/run/postgresql
+    type: directory
+    uid: 70
+    gid: 70
+    permissions: 0o775
+  - path: /docker-entrypoint-initdb.d
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+
+volumes:
+  - /var/lib/postgresql/data
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /
+
+entrypoint:
+  command: /usr/local/bin/docker-entrypoint.sh
+
+cmd: postgres

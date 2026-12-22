@@ -1,0 +1,72 @@
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - authelia
+    - ca-certificates-bundle
+    - coreutils
+    - glibc
+    - tzdata
+
+accounts:
+  groups:
+    - groupname: authelia
+      gid: 65532
+  users:
+    - username: authelia
+      uid: 65532
+      gid: 65532
+      shell: /sbin/nologin
+      homedir: /tmp
+  run-as: "65532:65532"
+
+archs:
+  - x86_64
+
+environment:
+  HOME: /tmp
+  PATH: /app:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  SSL_CERT_DIR: /etc/ssl/certs
+  TZ: UTC
+  X_AUTHELIA_CONFIG: /config/configuration.yml
+
+paths:
+  - path: /app
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /config
+    type: directory
+    uid: 65532
+    gid: 65532
+    permissions: 0o755
+  - path: /config/assets
+    type: directory
+    uid: 65532
+    gid: 65532
+    permissions: 0o755
+  - path: /secrets
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+work-dir: /app
+
+entrypoint:
+  command: /app/authelia

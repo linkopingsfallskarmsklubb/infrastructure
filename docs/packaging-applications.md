@@ -6,22 +6,23 @@ conventions and intentional exceptions, see
 [`docs/wolfi-images.md`](./wolfi-images.md).
 
 The hardening approach is built around these shared patterns: minimal Wolfi
-or `scratch` runtime, immutable app files, numeric non-root users, no shells or
-package managers in runtimes unless required, pinned bases, and dedicated image
-tests.
+rootfs or static-only runtime, immutable app files, numeric non-root users,
+no shells or package managers in runtimes unless required, pinned upstream
+origins, and dedicated image tests. Wrapper images use `apko` + `melange`;
+other images still use multi-stage Dockerfiles.
 
 ## 1. Choose the Runtime
 
 ```
 Is the deliverable a static binary (Rust musl/rustls, Go CGO_ENABLED=0, static-pie)?
-  ├─ yes → FROM scratch
+  ├─ yes → minimal apko image (or FROM scratch Dockerfile)
   └─ no
       ├─ Python (uv) app?        → Chainguard Python dev builder + Python runtime (Wolfi)
       ├─ Java/Tomcat app?        → Wolfi OpenJDK + Tomcat, preferably exploded WAR
-      ├─ Upstream static binary? → FROM scratch (copy binary + assets)
-      ├─ Upstream dynamic/glibc? → Wolfi glibc rootfs + upstream binaries/assets
-      ├─ Database needing entrypoint/CLI? → Wolfi rootfs (document shell/tools need)
-      ├─ Chart needs shell/CLI helper? → separate Wolfi helper image (e.g. lldaptools)
+      ├─ Upstream static binary? → apko + melange (package upstream artifact from pinned image)
+      ├─ Upstream dynamic/glibc? → apko + melange (Wolfi glibc packages + upstream artifact)
+      ├─ Database needing entrypoint/CLI? → apko + melange (Wolfi DB packages + upstream entrypoint) or Dockerfile while migrating
+      ├─ Chart needs shell/CLI helper? → separate apko/Wolfi helper image (e.g. lldaptools)
       └─ Hardware/platform image? → keep upstream digest-pinned, document exception
 ```
 
@@ -29,8 +30,9 @@ Key trade-offs:
 
 | Runtime | Use when | Avoid when |
 |---|---|---|
-| `scratch` | Fully static binary and minimal file tree; zero OS packages/CVEs | Binary is dynamically linked, needs shell/tools, timezone database, or native TLS/OpenSSL |
-| Wolfi rootfs from `cgr.dev/chainguard/wolfi-base` | glibc compatibility needed (native Python wheels, JNI, upstream binaries, database tools) | You only need a static binary (use `scratch`) |
+| `apko` minimal rootfs | Wrapper images and rootfs assembly from Wolfi packages; no shell package/cache boilerplate | You need to build application source code (use a Dockerfile build stage or melange build) |
+| Dockerfile `scratch` | Fully static first-party binary and minimal file tree; build steps in Dockerfile | Binary is dynamically linked, needs shell/tools, timezone database, or native TLS/OpenSSL |
+| Dockerfile Wolfi rootfs from `cgr.dev/chainguard/wolfi-base` | Remaining source/rebased images not yet moved to apko/melange (mysql, db-tools, skywinone) | Migrated wrapper images or simple package/account/path setups |
 | Chainguard Python runtime | Python + `uv` apps | Non-Python workloads |
 | Upstream image directly | Hardware/platform operator not practical to rebase | First-party app or easily rebased service |
 
@@ -39,7 +41,22 @@ glibc and avoids musl ABI surprises. Do not use `:latest` as a deployed tag.
 
 ## 2. Standard App Layout
 
-For an app built in this repository:
+For an apko/melange wrapper image:
+
+```text
+apps/<app>/
+├── melange.yaml                # pinned upstream artifact package (+ subpackages)
+├── apko.yaml                   # runtime image config
+├── apko-tools.yaml             # optional helper image config (lldap)
+└── scripts/image-tests/run.sh
+.github/actions/setup-apko-melange/action.yml
+.github/workflows/<app>.yml
+charts/<app>/values.yaml
+charts/<app>/templates/...
+docs/wolfi-images.md            # update image inventory
+```
+
+For an image still built with Docker:
 
 ```text
 apps/<app>/
@@ -47,15 +64,11 @@ apps/<app>/
 ├── .dockerignore
 ├── GitVersion.yml              # internal apps only; omitted for wrapper images
 └── scripts/image-tests/run.sh
-.github/workflows/<app>.yml
-charts/<app>/values.yaml
-charts/<app>/templates/...
-docs/wolfi-images.md            # update image inventory
 ```
 
-For a helper image (e.g. LLDAP), the same `apps/lldap/Dockerfile` can have two
-final targets (`runtime`, `tools`) and the workflow publishes both GAR images
-with the same upstream tag.
+For a helper image (e.g. LLDAP), `apps/lldap/apko.yaml` publishes the runtime
+image and `apps/lldap/apko-tools.yaml` publishes `lldaptools`; the workflow
+publishes both GAR images with the same upstream tag.
 
 For images built in separate app repos (`insidan-api`, `insidan-web`,
 `adsb-state-events`), keep the same packaging/test principles there; the
@@ -63,30 +76,30 @@ infrastructure repo only pins their GAR digests in charts.
 
 ## 3. Common Hardening Rules
 
-1. Pin `# syntax=docker/dockerfile:1@sha256:...` and every `FROM` by digest.
-2. Allow-list `.dockerignore` for source-built apps:
-   ```gitignore
-   *
-   !app/
-   !.python-version
-   !pyproject.toml
-   !uv.lock
-   !README.md
-   ```
-   Never include `.git`, `.env`, local caches, tests or credentials. For
-   context-free wrapper builds, exclude `.git`, docs and scripts.
-3. Use numeric non-root `USER` matching the chart `securityContext`
-   (`65532:65532`, `10001:10001`, `1000:1000`, `70:70`, `999:999`).
-4. Set `ENV HOME=/tmp` (or writable working dir) and ensure the app works with
+1. Pin upstream OCI images by tag + digest in `melange.yaml`
+   (`vars.upstream_image`) or Dockerfile `FROM`; pin apko/melange tool
+   versions in `.github/actions/setup-apko-melange`. Never use unpinned mutable
+   tags.
+2. Allow-list `.dockerignore` for source-built Docker apps; apko/melange
+   wrapper builds do not use a Docker build context. Never include `.git`,
+   `.env`, local caches, tests or credentials.
+3. Use numeric non-root `USER` / `accounts.run-as` matching the chart
+   `securityContext` (`65532:65532`, `10001:10001`, `1000:1000`, `70:70`,
+   `999:999`).
+4. Set `HOME=/tmp` (or writable working dir) and ensure the app works with
    `readOnlyRootFilesystem: true`; mount `/tmp` and state volumes as needed.
-5. Copy application files as `root:root` and remove write bits
-   (`--chmod=0444` for data, `0555` for binaries/scripts, or `chmod -R a-w`).
-6. No secrets in `ARG`/`ENV`; use BuildKit `--mount=type=secret` if a build
-   ever needs credentials.
-7. Remove `apk` and unnecessary shells/tools from runtime stages. Keep only
-   documented entrypoint needs.
-8. Add OCI labels (`org.opencontainers.image.version`, `source`), non-privileged
-   ports (`>=1024`), and no `:latest` tag.
+5. Application files must be owned `root:root` and non-writable (`0444`/`0555`
+   in melange/Dockerfile staging or `chmod -R a-w`).
+6. No secrets in `ARG`, `ENV`, or melange vars; use BuildKit
+   `--mount=type=secret` if a build ever needs credentials.
+7. Runtime images should have no `apk` package manager or unnecessary
+   shells/tools. In apko, only list packages actually needed; `busybox`/`apk`
+   are not implicitly present. In Dockerfile builders, remove `apk`/busybox
+   leftovers manually. Keep runtime shells only when required (e.g. LLDAP
+   tools, database entrypoints).
+8. Add OCI labels (`org.opencontainers.image.version`, `source`) via apko
+   `annotations` / workflow `--annotations` or Dockerfile `LABEL`. Keep
+   non-privileged ports (`>=1024`) and no `:latest` tags.
 9. Every image must have an image test that runs in PR CI and locally.
 
 ## 4. Recipes
@@ -176,89 +189,151 @@ Used by `skywinone`.
   `USER 10001:10001` and direct `java` entrypoint. Verify Java 21 and the
   exploded `WEB-INF` directory in the image test.
 
-### 4.4 Upstream glibc binary on Wolfi rootfs (`authelia` pattern)
+### 4.4 Upstream wrapper images with apko + melange
 
-```dockerfile
-# syntax=docker/dockerfile:1@sha256:...
-FROM ghcr.io/authelia/authelia:<version>@sha256:... AS upstream
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:... AS builder
-USER root
-RUN apk add --no-cache ca-certificates-bundle coreutils glibc tzdata
-# create user/group matching chart UID/GID, /etc/nsswitch.conf, /etc/localtime,
-# remove busybox and apk metadata
+Used by `external-secrets`, `authelia`, `lldap`/`lldaptools`, and `postgres`.
+These images no longer use Dockerfiles.
 
-FROM scratch
-ARG UPSTREAM_VERSION
-LABEL org.opencontainers.image.version="${UPSTREAM_VERSION}" \
-      org.opencontainers.image.source="https://github.com/linkopingsfallskarmsklubb/infrastructure"
-ENV HOME=/tmp PATH=/app:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
-    SSL_CERT_DIR=/etc/ssl/certs TZ=UTC
-WORKDIR /app
-COPY --from=builder / /
-COPY --from=upstream --chown=0:0 --chmod=0555 /app/authelia /app/authelia
-USER 65532:65532
-ENTRYPOINT ["/app/authelia"]
+Each app has:
+
+- `melange.yaml` — builds a local APK package from a pinned upstream OCI image
+  (plus subpackages where needed).
+- `apko.yaml` — declares packages, accounts, paths/permissions, environment,
+  entrypoint/cmd, and annotations for the runtime image.
+- `apko-tools.yaml` — separate helper image where needed (`lldap`).
+- `scripts/image-tests/run.sh` — unchanged runtime behavior checks.
+
+`melange.yaml` extracts upstream files with `crane export` inside the build
+environment:
+
+```yaml
+package:
+  name: authelia
+  version: 4.39.28
+  epoch: 0
+  description: Authelia authentication and authorization server
+  copyright:
+    - license: Apache-2.0
+
+vars:
+  upstream_image: ghcr.io/authelia/authelia:4.39.28@sha256:...
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - crane
+
+pipeline:
+  - runs: |
+      mkdir -p "${{targets.destdir}}/app"
+      crane export "${{vars.upstream_image}}" - | tar -x -C "${{targets.destdir}}" app/authelia app/LICENSE
+      chmod 0555 "${{targets.destdir}}/app/authelia"
 ```
 
-- Copy the full set of files the binary expects; check upstream `/app` and
-  running processes for assets/config templates.
-- Verify dynamic loader compatibility by running the binary version in the
-  final image (test uses `--entrypoint /app/authelia` and also `--entrypoint
-  authelia` to prove PATH lookup works for the chart command).
-- Workflow extracts the upstream version from the pinned `FROM` line, passes
-  `UPSTREAM_VERSION` build arg, and pushes under the upstream tag. GitHub
-  release tags are timestamped and do not use GitVersion.
+- Keep the upstream image pinned by tag + digest in `vars.upstream_image`;
+  Renovate's custom regex manager tracks `apps/*/melange.yaml`.
+- Extract only needed upstream files/assets and keep upstream binaries
+  unmodified. Use melange subpackages when another image needs a subset (for
+  example `lldap-config` in `apps/lldap/melange.yaml`, included by both LLDAP
+  runtime and `lldaptools`).
+- For `postgres`, only `usr/local/bin/docker-entrypoint.sh` is packaged
+  (`postgres-entrypoint`); server/client binaries come from Wolfi
+  `postgresql-17*` packages.
 
-### 4.5 Upstream static binary on `scratch` (`lldap` / `external-secrets` patterns)
+`apko.yaml` replaces base-image assembly, `apk add`, `passwd`/`group`, and
+filesystem setup with declarative config:
 
-- `FROM docker.io/lldap/lldap:<tag>@sha256:... AS upstream`.
-- Runtime stage is `FROM scratch`, copies the static-pie `/app/lldap`, config
-  template, and **`/app/app` front-end assets**; copies minimal passwd/group,
-  CA certs, timezone files from a minimal Wolfi builder; sets `USER 1000:1000`,
-  `WORKDIR /app`, `HOME=/tmp`, `ENTRYPOINT ["/app/lldap"]`.
-- Tools stage (`target: tools`) is a small Wolfi rootfs with
-  `bash`, `bash-binsh`, `curl`, `jq`, `wget`, `coreutils`, `findutils`, `grep`,
-  `sed`, `gawk`, and the config template. It is used for the chart's
-  `fix-permissions` initContainer and `lldap-bootstrap` Job.
-- Workflow pushes both `lldap:<upstream-tag>` and `lldaptools:<upstream-tag>`.
-  Chart values have `image:` and `toolsImage:` blocks pinned by digest; both
-  chart templates use `required "toolsImage.digest is required"`.
-- Image test must verify shell-free runtime AND asset presence
-  (`/app/app/index.html`), plus helper tools/template existence.
-- Chart bootstrap/init scripts must use the LLDAP endpoints that actually
-  exist in the pinned version: health is `/health` (not `/api/health`).
-  When Job specs change, ensure Argo can replace immutable Jobs
-  (`argocd.argoproj.io/sync-options: Force=true`).
+```yaml
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - authelia
+    - ca-certificates-bundle
+    - coreutils
+    - glibc
+    - tzdata
 
-For a single-binary static Go operator such as `external-secrets`, the same
-`scratch` pattern applies without a helper image: copy `/usr/bin/external-secrets`
-plus CA certs, `tzdata`, and a `1777` `/tmp` from a minimal Wolfi builder, set
-`USER 1000:1000`, and use `--help` in the image test. Check the upstream Helm
-chart for **multiple image fields** — external-secrets 3.0 uses
-`image`, `webhook.image`, and `certController.image` — and override all of them
-to the same pinned GAR digest (see `charts/external-secrets/values.yaml`).
+accounts:
+  groups:
+    - groupname: authelia
+      gid: 65532
+  users:
+    - username: authelia
+      uid: 65532
+      gid: 65532
+      shell: /sbin/nologin
+      homedir: /tmp
+  run-as: "65532:65532"
 
-### 4.6 Rebased database binaries (`postgres`, `mysql`)
+paths:
+  - path: /config
+    type: directory
+    uid: 65532
+    gid: 65532
+    permissions: 0o755
+  - path: /tmp
+    type: directory
+    uid: 0
+    gid: 0
+    permissions: 0o1777
+  - path: /etc/localtime
+    type: symlink
+    source: /usr/share/zoneinfo/UTC
+
+annotations:
+  org.opencontainers.image.source: https://github.com/linkopingsfallskarmsklubb/infrastructure
+
+entrypoint:
+  command: /app/authelia
+```
+
+- No `apk add`, cache cleanup, busybox/`apk` removal, or `chmod` shell steps.
+  `wolfi-baselayout` provides `/etc/nsswitch.conf`; `ca-certificates-bundle`
+  provides the CA bundle; `tzdata` provides `/usr/share/zoneinfo`.
+- apko has no `EXPOSE` directive; chart manifests define container ports.
+  `annotations` become OCI labels; workflows add
+  `org.opencontainers.image.version` via `--annotations`.
+- Keep shell-free runtimes shell-free by not listing shell/tool packages.
+  apko emits image SBOMs and package SBOMs are installed under
+  `/var/lib/db/sbom`.
+- Per-app specifics:
+  - `external-secrets`: single static Go binary `/usr/bin/external-secrets`
+    from the pinned upstream image; runtime packages `ca-certificates-bundle`,
+    `tzdata`, local `external-secrets`. The upstream Helm chart needs
+    `image`, `webhook.image`, and `certController.image` overridden to the same
+    GAR digest (see `charts/external-secrets/values.yaml`).
+  - `authelia`: UID/GID 65532; paths `/app`, `/config`, `/config/assets`
+    (owned 65532), `/secrets`, `/tmp`, `/etc/localtime`; shell-free glibc
+    runtime. Test both `/app/authelia` and `authelia` via PATH lookup.
+  - `lldap`/`lldaptools`: runtime has `lldap` + `lldap-config` packages,
+    UID/GID 1000, `/data`, `/tmp`, `/etc/localtime`, `cmd: run --config-file
+    /data/lldap_config.toml`; check `/app/app/index.html` assets. Tools image
+    adds `bash`, `bash-binsh`, `coreutils`, `curl`, `findutils`, `gawk`,
+    `grep`, `jq`, `sed`, `wget`, `lldap-config` and uses UID/GID 1000 with
+    `/bin/bash` command.
+  - `postgres`: Wolfi packages `postgresql-17`, `-client`, `-contrib`, plus
+    shell/CLI tools and `postgres-entrypoint`; UID/GID 70,
+    `/var/lib/postgresql/data` (`0700`), `/var/run/postgresql` (`0775`),
+    `/docker-entrypoint-initdb.d`, `/tmp`, `/etc/localtime`;
+    `LANG=en_US.utf8`, `PGDATA`, `PG_MAJOR=17`, `PG_VERSION=17.10`;
+    entrypoint `/usr/local/bin/docker-entrypoint.sh`, `cmd: postgres`.
+    Test fresh initdb on read-only rootfs and starting data initialized by the
+    previous image before rollout.
+
+### 4.5 Rebased database binary image (`mysql`, Dockerfile)
 
 Keep the existing major/minor version and on-disk format; only replace the OS
-runtime.
+runtime. MySQL is still a Dockerfile build; migration to apko/melange is a
+follow-up stage.
 
-**PostgreSQL (`17.10`)**
-- `FROM docker.io/library/postgres:17.10-alpine3.22@sha256:... AS upstream`.
-- Wolfi builder: install `postgresql-17`, `postgresql-17-client`,
-  `postgresql-17-contrib`, `bash`, `bash-binsh`, `coreutils`, `findutils`,
-  `grep`, `gzip`, `procps`, `sed`, `tzdata`, `glibc-locale-en`, `ca-certificates-bundle`,
-  `gawk`, `xz`, `zstd`.
-- Copy upstream `docker-entrypoint.sh`; compile nothing new.
-- Create `postgres` UID/GID `70`, `/var/lib/postgresql/data` (`0700`),
-  `/var/run/postgresql`, `PGDATA`, `LANG=en_US.utf8`, `TZ=UTC`.
-- Final `FROM scratch` copying builder `/`; `USER 70:70`;
-  `ENTRYPOINT ["docker-entrypoint.sh"]`, `CMD ["postgres"]`.
-- Test fresh entrypoint init on read-only rootfs, check `17.10|en_US.utf8`, and
-  test starting data initialized by the previous Alpine image before rollout.
-
-**MySQL (`8.0.46`)**
 - `FROM docker.io/library/mysql:8.0.46@sha256:... AS upstream`.
 - Wolfi builder installs the runtime libraries required by `mysqld`, clients,
   plugins and private libs: `bash`, `bash-binsh`, `coreutils`, `findutils`,
@@ -284,19 +359,40 @@ runtime.
 Per-app workflow `.github/workflows/<app>.yml`:
 
 - Triggers on pushes to `main`, PRs and `workflow_dispatch` for
-  `apps/<app>/**` and the workflow file; uses a `concurrency` group.
-- `image-check` (pull requests and every run): build with Buildx
-  (`load: true`, `push: false`), run `scripts/image-tests/run.sh`.
-- `build-and-release` (not PRs): authenticate to GCP with `GCP_SA_KEY`,
-  configure Docker for GAR, build/push with `platforms: linux/amd64`,
-  `sbom: true`, `provenance: true`, then create GitHub release.
-- **Internal apps**: GitVersion (`gittools/actions@v5.0.0`, `versionSpec:
-  "7.0.x"`, `configFilePath: apps/<app>/GitVersion.yml`) supplies image tag
-  and release tag/name.
-- **Wrapper apps**: no GitVersion. A step extracts the upstream version from
-  the Dockerfile `FROM` line (e.g. `4.39.28`, `v0.6.4`, `17.10-wolfi`,
-  `8.0.46-wolfi`), passes `UPSTREAM_VERSION` build arg, pushes that image tag,
-  and creates release tag/name `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` (UTC).
+  `apps/<app>/**`, `.github/actions/setup-apko-melange/**`, and the workflow
+  file; uses a `concurrency` group.
+- **apko/melange wrapper images** (currently `authelia`, `external-secrets`,
+  `lldap`, `lldaptools`, `postgres`):
+  - `image-check` (all events): install pinned `apko`/`melange` via
+    `.github/actions/setup-apko-melange`, generate an ephemeral signing key,
+    build the local APK package(s) with `melange build`, build/load the test
+    image with `apko publish --local --sbom=false`, and run
+    `scripts/image-tests/run.sh` with the test tag. LLDAP builds both
+    `apko.yaml` (runtime) and `apko-tools.yaml` (tools).
+  - `build-and-release` (not PRs): extract the upstream tag from
+    `vars.upstream_image` in `apps/<app>/melange.yaml` (postgres maps
+    `17.10-alpine3.22` → `17.10-wolfi`), rebuild the local package, authenticate
+    to GCP with `GCP_SA_KEY`, configure Docker for GAR, and `apko publish` to
+    GAR with `--arch x86_64`, `--annotations
+    org.opencontainers.image.version:<tag>`, `--sbom-path`, and
+    `--image-refs`. Upload the emitted SBOMs as workflow artifacts, attest
+    provenance (SLSA) and SBOM to the published image with
+    `actions/attest-build-provenance` / `actions/attest`, then create the
+    GitHub release.
+  - Wrapper workflows do not use GitVersion. Release tags/names use
+    `<app>/<upstream-tag>-<YYYYMMDDHHMMSS>` and
+    `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC), e.g.
+    `authelia/4.39.28-20261218144100`; container image tags remain the upstream
+    versions.
+- **Dockerfile images** (`ellen`, `weather`, `skywinone`, `mysql`, `db-tools`):
+  - `image-check` uses Buildx (`load: true`, `push: false`) and runs the image
+    tests.
+  - `build-and-release` authenticates to GCP, configures Docker for GAR,
+    builds/pushes with `platforms: linux/amd64`, `sbom: true`,
+    `provenance: true`, then creates the GitHub release.
+  - Internal apps run GitVersion (`gittools/actions@v5.0.0`, `versionSpec:
+    "7.0.x"`, `configFilePath: apps/<app>/GitVersion.yml`); wrapper Dockerfile
+    apps extract the upstream version from their `FROM` line.
 - Never push `:latest`; pin chart values by digest.
 
 ## 6. Wiring into Helm Charts
@@ -368,15 +464,32 @@ helm template authelia charts/authelia
 Before opening a PR:
 
 ```sh
-# Build + test every new/changed image locally with rootless podman
+# apko + melange wrapper images (local loop with rootless podman)
+tmp=$(mktemp -d)
+melange keygen "$tmp/melange.rsa"
+melange build apps/authelia/melange.yaml --arch amd64 \
+  --signing-key "$tmp/melange.rsa" --out-dir "$tmp/packages"
+
+# Option A: load into a running Docker-compatible daemon (matches CI/GitHub Docker)
+apko publish apps/authelia/apko.yaml authelia:test --local --sbom=false \
+  --arch x86_64 --repository-append "$tmp/packages" \
+  --keyring-append "$tmp/melange.rsa.pub"
+
+# Option B: with rootless podman, build an archive, load it, and note apko adds
+# the architecture suffix to RepoTags (e.g. authelia:test-amd64)
+apko build apps/authelia/apko.yaml authelia:test "$tmp/authelia.tar" \
+  --arch x86_64 --repository-append "$tmp/packages" \
+  --keyring-append "$tmp/melange.rsa.pub"
+podman load -i "$tmp/authelia.tar"
+CONTAINER_ENGINE=podman bash apps/authelia/scripts/image-tests/run.sh authelia:test-amd64
+
+# LLDAP builds two images from the same local package repository:
+# apps/lldap/apko.yaml -> lldap:test, apps/lldap/apko-tools.yaml -> lldap-tools:test
+CONTAINER_ENGINE=podman bash apps/lldap/scripts/image-tests/run.sh lldap:test lldap-tools:test
+
+# Dockerfile-based images
 podman build --platform linux/amd64 -t <app>:test apps/<app>
 bash apps/<app>/scripts/image-tests/run.sh <app>:test
-
-# Wrapper image builds need the upstream label arg; LLDAP has two targets
-podman build --platform linux/amd64 --build-arg UPSTREAM_VERSION=<tag> -t <app>:test apps/<app>
-podman build --platform linux/amd64 --build-arg UPSTREAM_VERSION=v0.6.4 --target runtime -t lldap:test apps/lldap
-podman build --platform linux/amd64 --build-arg UPSTREAM_VERSION=v0.6.4 --target tools -t lldap-tools:test apps/lldap
-bash apps/lldap/scripts/image-tests/run.sh lldap:test lldap-tools:test
 
 # Helm render and Renovate regex sanity checks
 helm template <name> charts/<name>
@@ -390,8 +503,11 @@ Additional checks:
 - Wrapper binaries: verify shared libraries via loader and test version output.
 - Shell-free runtimes: assert `/bin/sh` does not exist and required assets
   exist.
-- Wrap-up: update `docs/wolfi-images.md`; after merge confirm GAR tag/digest,
-  update charts and verify Renovate detects the dependency.
+- For apko/melange changes: verify `melange build` succeeds without errors and
+  check generated `/var/lib/db/sbom` entries if package contents change.
+- Wrap-up: update `docs/wolfi-images.md`; after merge confirm GAR tag/digest
+  (and attestations/SBOM artifact), update charts and verify Renovate detects
+  the dependency.
 
 ## 8. Common Pitfalls
 
@@ -400,9 +516,17 @@ Additional checks:
   complete application directory and test assets.
 - **Wrong health endpoint:** chart probes/bootstrap scripts can drift from the
   upstream version (`/api/health` vs `/health`).
-- **Busybox removal:** `apk del busybox` may refuse because `wolfi-base`
-  depends on it; remove the binary/symlinks explicitly when building
-  shell-free images.
+- **Busybox removal:** in Dockerfiles, `apk del busybox` may refuse because
+  `wolfi-base` depends on it; remove the binary/symlinks explicitly when
+  building shell-free images. In apko, only include `busybox` if truly needed.
+- **apko local build quirks:** `apko publish --local` requires a Docker daemon;
+  `apko build` archives get an architecture suffix in Docker `RepoTags`
+  (`<tag>-amd64`). Use `--sbom=false` for test-only builds to avoid writing SBOM
+  files into the workspace. apko keeps `/etc/apk` metadata directories and an
+  empty `/var/cache/apk` but does not install `/sbin/apk`; image tests check for
+  the `apk` binary, not `/etc/apk`. apko has no `EXPOSE` directive.
+- **apko paths through `/var/run`:** Wolfi symlinks `/var/run -> ../run`;
+  path mutations like `/var/run/postgresql` resolve under `/run/postgresql`.
 - **Parent directory permissions with BuildKit:** `COPY --chmod=0444` can
   restrict auto-created parent dirs; stage with `install -d -m 0755` in the
   builder and copy without `--chmod` when needed.
