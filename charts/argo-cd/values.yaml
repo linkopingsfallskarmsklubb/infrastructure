@@ -6,6 +6,12 @@ argo-cd:
     enabled: false
   applicationSet:
     enabled: false
+  redis:
+    # Upstream chart renders repository:tag; append @digest to pin the image.
+    image:
+      repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/valkey
+      tag: "9.0.4-wolfi@sha256:a128be32db7e5ef3c430a78e55d14cbd830446ead18edd44b978d357f9be6643"
+      imagePullPolicy: IfNotPresent
 
 ingress:
   enabled: true

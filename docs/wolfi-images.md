@@ -113,8 +113,8 @@ These images are not rebased onto Wolfi:
   stack that is not practical to rebase.
 - **Argo CD platform** (`quay.io/argoproj/argocd`, Dex): deployed and
   versioned by the upstream `argo-cd` Helm chart. Chart updates are tracked by
-  Renovate. The cache image is built here as `valkey`; Argo CD/Dex application
-  images remain upstream for now.
+  Renovate. The ephemeral cache uses the hardened local `valkey` image; Argo
+  CD/Dex application images remain upstream for now.
 - **k3s cluster infrastructure** (Traefik, CoreDNS, local-path-provisioner,
   metrics-server, svclb): managed by k3s itself.
 
