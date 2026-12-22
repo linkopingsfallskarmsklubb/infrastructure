@@ -290,7 +290,10 @@ pipeline:
   999, preserves `/home/argocd` and `/app/config/...` (`gpg/keys` 0700 owned by
   999), links `/etc/ssh/ssh_known_hosts` to `/app/config/ssh/ssh_known_hosts`,
   and uses `/usr/bin/tini --` as entrypoint. The same image serves the Argo CD
-  Dex container via the chart `dex.image` override.
+  Dex container via the chart `dex.image` override. The workflow rewrites
+  `package.version` from the upstream tag before building when
+  `sync_package_version: true` (used by `argocd`), keeping local APK/SBOM
+  metadata aligned after Renovate bumps.
 
 `apko.yaml` replaces base-image assembly, `apk add`, `passwd`/`group`, and
 filesystem setup with declarative config:
@@ -404,8 +407,9 @@ entrypoint:
 `mysql.yml`, `db-tools.yml`, `skywinone.yml`, `valkey.yml`, `argocd.yml`) are thin callers
 with path-filtered triggers, concurrency, job permissions and the `with` inputs
 (`app`, `image`, `test_tag`, optional `tag_suffix`, tools inputs,
-`build_melange`, and version inputs `version_source`, `supplier_version_var`,
-`gitversion_tag_prefix`, `static_version`); they pass `GCP_SA_KEY` explicitly.
+`build_melange`, `sync_package_version`, and version inputs `version_source`,
+`supplier_version_var`, `gitversion_tag_prefix`, `static_version`); they pass
+`GCP_SA_KEY` explicitly.
 The db-tools caller keeps its separate `lint` job (ShellCheck + `bash -n`)
 before the reusable build job. Pure-Wolfi images (`valkey`) pass
 `build_melange: false`, `version_source: static` and `static_version` instead
@@ -499,11 +503,14 @@ Renovate's second custom manager extracts `registry`, `repository`, and
 
 The upstream `argo-cd` chart renders `repository:tag`, so pinned images use
 `tag: "<tag>@sha256:<64 hex>"` to produce a valid `repository:tag@sha256:<64 hex>`
-reference. The Argo CD chart values use this for the local `argocd` image in
-both `global.image` and `dex.image` (Dex runs `/shared/argocd-dex` from the
-same image and uses `runAsUser: 999`) and for the local `valkey` cache image.
-Renovate's Argo CD custom manager extracts `repository` and `tag@digest` for all
-three blocks.
+reference. The local `argocd` image is defined once as `_argocdImage:
+&argocdImage` and aliased into both `global.image` and `dex.image` (Dex runs
+`/shared/argocd-dex` from the same image and uses `runAsUser: 999`), so the two
+components cannot drift; the local `valkey` cache image has its own block.
+Renovate's Argo CD custom manager extracts `repository` and `tag@digest` for
+both blocks. `scripts/check-image-pins.sh` (run by the `image-pins` workflow)
+verifies the single-source Argo CD anchor and that the Valkey apko package pin,
+workflow `static_version`, and chart tag stay aligned.
 
 ### LLDAP helper image
 
@@ -575,8 +582,9 @@ CONTAINER_ENGINE=podman bash apps/valkey/scripts/image-tests/run.sh valkey:test-
 podman build --platform linux/amd64 -t <app>:test apps/<app>
 bash apps/<app>/scripts/image-tests/run.sh <app>:test
 
-# Helm render and Renovate regex sanity checks
+# Helm render, image-pin, and Renovate regex sanity checks
 helm template <name> charts/<name>
+bash scripts/check-image-pins.sh
 ```
 
 Additional checks:

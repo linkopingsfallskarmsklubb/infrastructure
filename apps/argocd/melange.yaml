@@ -1,6 +1,6 @@
 package:
   name: argocd
-  version: 3.6.6
+  version: 3.6.7
   epoch: 0
   description: Argo CD binaries and runtime assets from upstream image
   copyright:

@@ -225,7 +225,13 @@ entrypoint:
   stay in the image. Shell is required (repo-server `copyutil` runs `sh -c`,
   wrappers are `/bin/sh`); UID/GID 999, `/home/argocd`, `/app/config/...`,
   `/etc/ssh/ssh_known_hosts` symlink, entrypoint `/usr/bin/tini --`. The same
-  image serves Argo CD Dex via the chart's `dex.image` override.
+  image serves Argo CD Dex via the chart's `dex.image` override. The workflow
+  rewrites `package.version` from `upstream_image` at build time because
+  `argocd` sets `sync_package_version: true`. The chart defines the image once
+  via the `_argocdImage` YAML anchor and aliases it into
+  `global.image`/`dex.image`; `scripts/check-image-pins.sh` (run by the
+  `image-pins` workflow) verifies that and the Valkey apko/workflow/chart pin
+  alignment.
 - Verify every binary/plugin resolves shared libraries in the final image.
   Wolfi runtimes often lack `ldd`; use `LD_TRACE_LOADED_OBJECTS=1 <binary>` or
   test actually starting the project. Do not assume `ldd` is available.
@@ -319,10 +325,11 @@ Workflow conventions:
 - apko/melange images use the reusable workflow
   `.github/workflows/apko-images.yml`; per-app workflows are thin callers passing
   `app`, `image`, `test_tag`, optional `tag_suffix`/tools inputs,
-  `build_melange`, and version inputs (`version_source: gitversion|static`,
-  `supplier_version_var`, `gitversion_tag_prefix`, `static_version`) and the
-  `GCP_SA_KEY` secret. Pure-Wolfi apko images (`valkey`) set
-  `build_melange: false`; db-tools keeps a separate `lint` job before the
+  `build_melange`, `sync_package_version`, and version inputs
+  (`version_source: gitversion|static`, `supplier_version_var`,
+  `gitversion_tag_prefix`, `static_version`) and the `GCP_SA_KEY` secret.
+  Pure-Wolfi apko images (`valkey`) set `build_melange: false`; `argocd` sets
+  `sync_package_version: true`; db-tools keeps a separate `lint` job before the
   caller build job. The reusable workflow holds the pinned
   `MELANGE_VERSION`/`APKO_IMAGE` env and official action steps:
   `chainguard-dev/actions/melange-build` for the local signed APK repo (when

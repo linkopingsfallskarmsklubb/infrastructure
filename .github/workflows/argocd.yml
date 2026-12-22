@@ -32,5 +32,6 @@ jobs:
       image: argocd
       test_tag: argocd:test
       tag_suffix: wolfi
+      sync_package_version: true
     secrets:
       GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}

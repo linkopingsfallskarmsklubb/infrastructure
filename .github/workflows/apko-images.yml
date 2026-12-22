@@ -25,6 +25,11 @@ on:
         type: boolean
         default: true
         description: Build a local melange APK package before assembling the image (set false for pure-Wolfi apko images)
+      sync_package_version:
+        required: false
+        type: boolean
+        default: false
+        description: Rewrite melange package.version from the pinned upstream_image tag before building (strip leading v and tag suffix)
       version_source:
         required: false
         type: string
@@ -77,6 +82,25 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      - name: Sync melange package version
+        if: inputs.sync_package_version && inputs.build_melange
+        env:
+          APP: ${{ inputs.app }}
+          TAG_SUFFIX: ${{ inputs.tag_suffix }}
+        run: |
+          set -euo pipefail
+          image_ref=$(sed -n 's/^  upstream_image: //p' "apps/${APP}/melange.yaml")
+          base=$(printf '%s\n' "$image_ref" | sed -E 's#.*/([^/:]+):([^@[:space:]]+)@sha256:.*#\2#')
+          version="${base#v}"
+          if [ -n "${TAG_SUFFIX}" ]; then
+            version="${version%%-*}"
+          fi
+          if [ -z "$version" ] || [ "$version" = "$image_ref" ]; then
+            echo "ERROR: could not parse upstream_image tag for ${APP}" >&2
+            exit 1
+          fi
+          sed -i -E "s/^  version: .*/  version: ${version}/" "apps/${APP}/melange.yaml"
 
       - name: Build local APK package
         if: inputs.build_melange
@@ -238,6 +262,25 @@ jobs:
             echo "release_tag=$release_tag"
             echo "release_name=$release_name"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Sync melange package version
+        if: inputs.sync_package_version && inputs.build_melange
+        env:
+          APP: ${{ inputs.app }}
+          TAG_SUFFIX: ${{ inputs.tag_suffix }}
+        run: |
+          set -euo pipefail
+          image_ref=$(sed -n 's/^  upstream_image: //p' "apps/${APP}/melange.yaml")
+          base=$(printf '%s\n' "$image_ref" | sed -E 's#.*/([^/:]+):([^@[:space:]]+)@sha256:.*#\2#')
+          version="${base#v}"
+          if [ -n "${TAG_SUFFIX}" ]; then
+            version="${version%%-*}"
+          fi
+          if [ -z "$version" ] || [ "$version" = "$image_ref" ]; then
+            echo "ERROR: could not parse upstream_image tag for ${APP}" >&2
+            exit 1
+          fi
+          sed -i -E "s/^  version: .*/  version: ${version}/" "apps/${APP}/melange.yaml"
 
       - name: Build local APK package
         if: inputs.build_melange
