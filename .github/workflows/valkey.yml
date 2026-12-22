@@ -1,0 +1,38 @@
+name: valkey
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "apps/valkey/**"
+      - ".github/workflows/apko-images.yml"
+      - ".github/workflows/valkey.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "apps/valkey/**"
+      - ".github/workflows/apko-images.yml"
+      - ".github/workflows/valkey.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/apko-images.yml
+    with:
+      app: valkey
+      image: valkey
+      test_tag: valkey:test
+      build_melange: false
+      version_source: static
+      static_version: 9.0.4-wolfi
+    secrets:
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}

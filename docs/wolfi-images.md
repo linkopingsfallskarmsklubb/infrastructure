@@ -5,9 +5,10 @@ Chainguard Wolfi packages and published to Google Artifact Registry under
 `europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker`. Deployments consume images
 by digest (`repository@sha256:...`); tags are informational only.
 
-Images marked `apko+melange` are assembled with `apko` and package pinned
-upstream artifacts with `melange`; images marked `Dockerfile` still use
-multi-stage Docker builds. Both paths run the same per-app image tests.
+Images marked `apko` are assembled from Wolfi packages with `apko`;
+`apko+melange` additionally package pinned upstream artifacts with `melange`;
+images marked `Dockerfile` still use multi-stage Docker builds. All paths run
+the same per-app image tests.
 
 For step-by-step recipes on choosing and building a runtime see
 [`docs/packaging-applications.md`](./packaging-applications.md).
@@ -29,22 +30,25 @@ For step-by-step recipes on choosing and building a runtime see
 | `lldaptools` | `apps/lldap` | apko | Wolfi rootfs | Helper image for the chart's init container and bootstrap Job |
 | `postgres` | `apps/postgres` | apko+melange | Wolfi rootfs | PostgreSQL 17.10, UID 70, `en_US.utf8` locale |
 | `mysql` | `apps/mysql` | apko+melange | Wolfi rootfs | MySQL 8.0.46 server/client binaries on Wolfi runtime libraries, UID 999 |
+| `valkey` | `apps/valkey` | apko | Wolfi rootfs | Valkey 9.0.4 cache image for Argo CD, UID 999, shell-free |
 
 All images in this table are built and pushed by per-app workflows in
 `.github/workflows/` with SBOM generation and provenance attestations. Renovate
 tracks image digests (via `renovate.json` custom managers for chart values and
 `upstream_image` pins in `apps/*/melange.yaml`) and upstream base-image digests
-in remaining Dockerfiles.
+in remaining Dockerfiles. Wolfi package versions pinned in `apko.yaml` (e.g.
+`valkey`) and `skywinone` Tomcat/WAR versions are updated manually.
 
 ## apko / melange builds
 
 Migrated images (`authelia`, `external-secrets`, `lldap`/`lldaptools`,
-`postgres`, `mysql`, `db-tools`, `skywinone`) use:
+`postgres`, `mysql`, `db-tools`, `skywinone`, `valkey`) use:
 
-- `apps/<app>/melange.yaml`: builds a local package that fetches pinned
-  upstream files from an OCI image by digest (`crane export`) or pinned HTTP
-  artifacts with checksums (`fetch`, e.g. Tomcat/WAR for skywinone), plus any
-  subpackages (e.g. `lldap-config`).
+- `apps/<app>/melange.yaml` (when needed): builds a local package that fetches
+  pinned upstream files from an OCI image by digest (`crane export`) or pinned
+  HTTP artifacts with checksums (`fetch`, e.g. Tomcat/WAR for skywinone), plus
+  any subpackages (e.g. `lldap-config`). Pure-Wolfi apko images such as
+  `valkey` omit `melange.yaml` and set `build_melange: false` in their caller.
 - `apps/<app>/apko.yaml` (and `apko-tools.yaml` for LLDAP): declares packages,
   accounts, paths/permissions, environment, entrypoint/cmd, and annotations.
 - `.github/workflows/apko-images.yml` is a reusable workflow (`workflow_call`)
@@ -54,11 +58,12 @@ Migrated images (`authelia`, `external-secrets`, `lldap`/`lldaptools`,
   `MELANGE_VERSION` and `APKO_IMAGE` (SDK image digest) pinned in its `env`
   and tracked by Renovate alongside action refs.
 
-`melange` produces a local signed APK repository for each workflow run; `apko`
-consumes it together with the Wolfi repository. No `apk add` shell steps or
-manual cache/shell cleanup are required. Image SBOMs are emitted by `apko`,
-uploaded as workflow artifacts, and attested to the published image; per-package
-SBOMs are also stored in `/var/lib/db/sbom` inside the image.
+For apko+melange images, `melange` produces a local signed APK repository for
+each workflow run and `apko` consumes it together with the Wolfi repository.
+Pure apko images consume the Wolfi repository directly. No `apk add` shell
+steps or manual cache/shell cleanup are required. Image SBOMs are emitted by
+`apko`, uploaded as workflow artifacts, and attested to the published image;
+per-package SBOMs are also stored in `/var/lib/db/sbom` inside the image.
 
 Remaining images (`ellen`, `weather`) and images in separate repositories
 keep Dockerfiles. They use pinned Chainguard Python/Node images or Rust build
@@ -70,7 +75,7 @@ See [`docs/packaging-applications.md`](./packaging-applications.md) for the
 runtime decision matrix and recipes for:
 
 - static Rust/Go binaries on minimal/`scratch` runtimes;
-- apko + melange images (pinned upstream files or release downloads packaged as APKs);
+- apko and apko + melange images (Wolfi packages, plus pinned upstream files or release downloads packaged as APKs);
 - Python `uv` apps on Chainguard Python;
 - Java/Tomcat exploded WAR images;
 - helper images for chart init/bootstrap tooling;
@@ -95,8 +100,9 @@ runtime decision matrix and recipes for:
   `<app> <upstream-tag>-<YYYYMMDDHHMMSS>` (UTC build timestamp), e.g.
   `authelia/4.39.28-20261218144100`. These release tags are immutable build
   history; container image tags remain the upstream versions above.
-  `db-tools` and `skywinone` releases use `<app>/<image-tag>` and
-  `<app> <image-tag>`.
+  `valkey` uses the static Wolfi package tag `9.0.4-wolfi` and the same
+  timestamped release format. `db-tools` and `skywinone` releases use
+  `<app>/<image-tag>` and `<app> <image-tag>`.
 
 ## Intentional exceptions
 
@@ -105,9 +111,10 @@ These images are not rebased onto Wolfi:
 - **ADS-B Ultrafeeder** (`ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder`):
   requires privileged RTL-SDR USB access and ships an upstream s6/readsb/dump1090/nginx
   stack that is not practical to rebase.
-- **Argo CD platform** (`quay.io/argoproj/argocd`, Dex, Redis): deployed and
+- **Argo CD platform** (`quay.io/argoproj/argocd`, Dex): deployed and
   versioned by the upstream `argo-cd` Helm chart. Chart updates are tracked by
-  Renovate. Redis can be swapped for a pinned hardened image separately if desired.
+  Renovate. The cache image is built here as `valkey`; Argo CD/Dex application
+  images remain upstream for now.
 - **k3s cluster infrastructure** (Traefik, CoreDNS, local-path-provisioner,
   metrics-server, svclb): managed by k3s itself.
 
