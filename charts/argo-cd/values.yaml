@@ -1,7 +1,7 @@
 # Upstream chart renders repository:tag; append @digest to pin the image.
 _argocdImage: &argocdImage
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/argocd
-  tag: "v3.6.7-wolfi@sha256:6f711e4e0a80083aa7d922eb8d03ba4a5ce63f51af96266eeddea48592cc61b2"
+  tag: "v3.6.7-wolfi@sha256:28744fdad6cb56e6de25a16cb7ca5b5b6eb5cbd99a1fa68c916aaa6d940bacd6"
   imagePullPolicy: IfNotPresent
 
 argo-cd:
