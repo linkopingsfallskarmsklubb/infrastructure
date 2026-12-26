@@ -1,7 +1,7 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/postgres
   tag: "17.10-wolfi"
-  digest: sha256:d1e1cd10fa3df7e55472bc10660c21feb956cf4b0a6b60196dc516b6d99d5133
+  digest: sha256:806618c6a4eddfd96a83ca3224d7029703fbe7b2676b04e7a572dadc6da23eb8
   pullPolicy: IfNotPresent
 
 database: shared
