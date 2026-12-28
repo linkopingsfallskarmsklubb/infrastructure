@@ -1,7 +1,7 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/mysql
   tag: "8.0.46-wolfi"
-  digest: sha256:92818101416c55a573e1ed53986db126db35c2f0a58c276b3a4b388f52fe361c
+  digest: sha256:ac175338afd19115fef3aaacacce2acf5adffdd180b675ef74cf78ba3cf6be44
   pullPolicy: IfNotPresent
 
 database: skywin
