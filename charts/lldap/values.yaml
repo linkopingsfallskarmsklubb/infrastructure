@@ -1,13 +1,13 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldap
   tag: v0.6.4
-  digest: sha256:264447e56c39328837bcea6184c531437612295b4612fd8746db83d50a3c3415
+  digest: sha256:db55d2f18f6585491df2c241503d47a7aa7338652449783e0c51351c305925c1
   pullPolicy: IfNotPresent
 
 toolsImage:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/lldaptools
   tag: v0.6.4
-  digest: sha256:aefee9bf9ac38534b04b192690e128b21afd952a0718fbf322d2c51c1bb6cb36
+  digest: sha256:ea54cad3b10befd83960315b013c33892524939b1cdf4e727410c6fc87883ee2
   pullPolicy: IfNotPresent
 
 service:
