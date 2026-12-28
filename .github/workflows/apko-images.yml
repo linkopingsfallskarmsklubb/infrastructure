@@ -104,7 +104,7 @@ jobs:
 
       - name: Build local APK package
         if: inputs.build_melange
-        uses: chainguard-dev/actions/melange-build@v1.8.7
+        uses: chainguard-dev/actions/melange-build@v1.8.8
         with:
           config: apps/${{ inputs.app }}/melange.yaml
           archs: x86_64
@@ -284,7 +284,7 @@ jobs:
 
       - name: Build local APK package
         if: inputs.build_melange
-        uses: chainguard-dev/actions/melange-build@v1.8.7
+        uses: chainguard-dev/actions/melange-build@v1.8.8
         with:
           config: apps/${{ inputs.app }}/melange.yaml
           archs: x86_64
