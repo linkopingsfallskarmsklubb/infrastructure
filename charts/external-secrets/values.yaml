@@ -1,6 +1,6 @@
 _externalSecretsImage: &externalSecretsImage
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/external-secrets
-  tag: "v3.0.0@sha256:35743900b671edacbac3f87f681110e861699f2fa91d40e1d61bff9145990f63"
+  tag: "v3.0.0@sha256:5f012c1aae8c1bdcf660a31eeb3dded90b27eafbca8a17b28ae450347a4262b9"
   pullPolicy: IfNotPresent
 
 external-secrets:
