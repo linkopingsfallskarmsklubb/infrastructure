@@ -1,7 +1,7 @@
 # Upstream chart renders repository:tag; append @digest to pin the image.
 _argocdImage: &argocdImage
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/argocd
-  tag: "v3.6.7-wolfi@sha256:28744fdad6cb56e6de25a16cb7ca5b5b6eb5cbd99a1fa68c916aaa6d940bacd6"
+  tag: "v3.6.7-wolfi@sha256:635f5a97dbf5c7904e2cc333f9f063f14d4ac47cf4c8f164e58f112dd29d00cb"
   imagePullPolicy: IfNotPresent
 
 argo-cd:
@@ -21,7 +21,7 @@ argo-cd:
     # Upstream chart renders repository:tag; append @digest to pin the image.
     image:
       repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/valkey
-      tag: "9.0.4-wolfi@sha256:a128be32db7e5ef3c430a78e55d14cbd830446ead18edd44b978d357f9be6643"
+      tag: "9.0.4-wolfi@sha256:3f21c7782b6ed6e93600a87ff6cb3d6cb4c091d571f95bab37f67a9feb077084"
       imagePullPolicy: IfNotPresent
 
 ingress:

@@ -1,7 +1,7 @@
 image:
   repository: europe-west1-docker.pkg.dev/bitnami-ch3rudc/docker/weather
   tag: "0.5.10"
-  digest: sha256:0dd76c65c4dfff9363ce130bf4d0d5149e6ab4eacbf7ed3450817335dd8533e6
+  digest: sha256:86d113b461f2c7587a46dd74dc715df1eb162b49b164470dfad6a4bf4ba1525f
   pullPolicy: IfNotPresent
 
 secretStore: secret-store
